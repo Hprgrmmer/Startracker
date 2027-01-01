@@ -4,6 +4,10 @@ An interactive planetarium for the browser, with a guided tour of what's up toni
 
 No build step and no dependencies to install.
 
+To start it, double-click `Startracker.cmd` on Windows or `Startracker.command` on a Mac. Your browser opens by itself. Keep the small window open while you use it. The first time, a Mac may block the file: allow it under System Settings, Privacy & Security, with "Open Anyway".
+
+From a terminal, this does the same without opening the browser:
+
 ```bash
 npm start
 ```
@@ -14,7 +18,7 @@ Then open http://localhost:8080. Run the tests with:
 npm test
 ```
 
-You need Node 20.11 or later for those two commands. The site itself is static: any web server can host the folder.
+You need [Node](https://nodejs.org) 20.11 or later. The site itself is static: any web server can host the folder.
 
 ## What it does
 
