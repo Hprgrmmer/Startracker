@@ -8,6 +8,8 @@ To start it, double-click `Startracker.cmd` on Windows or `Startracker.command` 
 
 To make it a proper app with its own window and icon, open it in Chrome or Edge and choose View, Install as an app. In Safari on a Mac, use File, Add to Dock. Once installed it opens without the small window, even offline. Sky and planet photographs you've already looked at stay available.
 
+To get an app that updates itself from GitHub, host this repository with GitHub Pages: Settings, Pages, Deploy from a branch, root folder. On a free GitHub account the repository has to be public. Then open the Pages address and install it from there, as above. Nothing else is needed on the computer, not even Node. Every push goes live within a few minutes, and the app uses the newest version the next time it opens with a connection.
+
 From a terminal, this does the same without opening the browser:
 
 ```bash

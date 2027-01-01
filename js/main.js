@@ -617,7 +617,9 @@ function bindDialogs() {
 /** Startracker can be installed from the browser: its own window and icon, and it works without a connection. */
 function bindApp() {
   if (hosted || !('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register(new URL('../sw.js', import.meta.url), { scope: new URL('..', import.meta.url).pathname }).catch(e => console.warn('No offline copy.', e.message));
+  // Look for a new version now and then, for windows that stay open for days. Opening the app always gets the newest one.
+  const before = navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (before) hint('Startracker has been updated. Close and reopen it to use the new version.', 9000); });
+  navigator.serviceWorker.register(new URL('../sw.js', import.meta.url), { scope: new URL('..', import.meta.url).pathname, updateViaCache: 'none' }).then(r => setInterval(() => r.update().catch(() => {}), HOUR)).catch(e => console.warn('No offline copy.', e.message));
   const row = $('install-row'), b = $('install'), apart = matchMedia('(display-mode: standalone)'); let ask = null;
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; row.hidden = apart.matches; });
   addEventListener('appinstalled', () => { row.hidden = true; hint('Startracker is installed. Open it like any other app, even offline.', 7000); });

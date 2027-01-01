@@ -1,6 +1,6 @@
 // Made by tools/make-app.mjs. Run it again after changing any file.
 self.APP = {
- "version": "c1bbfea1753c",
+ "version": "ca1670969a09",
  "files": [
   "css/style.css",
   "data/constellations.json",
