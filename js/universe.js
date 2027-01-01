@@ -115,6 +115,12 @@ export function distance(au) {
 }
 const lightTime = au => { const m = au * 8.3168; return m < 1 / 60 ? '' : m < 1.5 ? `${(m * 60).toFixed(1)} seconds` : m < 90 ? `${Math.round(m)} minutes` : m < 2880 ? `${+(m / 60).toPrecision(2)} hours` : `${Math.round(m / 1440)} days`; };
 
+/** Where a name comes from. The official list gives people as "First name; who they were", without repeating the surname. */
+export function origin({ name, origin: text, km }) {
+  if (!text) return ''; text = text.replace(/^"|"?\.?$/g, ''); if (!km) return `${text}.`; const i = text.indexOf(';'); if (i < 0) return `Origin of the name: ${text}.`;
+  const who = text.slice(0, i).trim(), last = name.replace(/^(Mons|Montes|Rupes|Dorsa|Dorsum|Rima|Rimae|Vallis|Catena|Promontorium) /, '').replace(/^([A-Z]\. )+/, ''); return `Named after ${who.includes(last) ? who : `${who} ${last}`}, ${text.slice(i + 1).trim()}.`;
+}
+
 export class Universe {
   constructor(root, { cat, photos, online, calm }) {
     this.root = root; this.photos = photos; this.calm = calm; this.online = online; this.base = new URL('..', import.meta.url);
@@ -297,7 +303,7 @@ export class Universe {
   // ---------- Names ----------
 
   label() {
-    const { g, dpr, alt, focus } = this, here = this.place(focus); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, this.w, this.h); this.hits = []; const c = this.card.getBoundingClientRect(), k = this.root.querySelector('#space-credit').getBoundingClientRect(), taken = [[0, c.top - 2, c.right, this.h], [k.left, k.top, k.right, k.bottom]], scale = Math.log10(alt / LY); g.textBaseline = 'middle'; g.lineJoin = 'round';
+    const { g, dpr, alt, focus } = this, here = this.place(focus); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, this.w, this.h); this.hits = []; const c = this.card.getBoundingClientRect(), k = this.root.querySelector('#space-credit').getBoundingClientRect(), taken = [[0, c.top - 2, c.right, this.h], [k.left, k.top, k.right, k.bottom], [this.w - 130, this.root.querySelector('#space-tools').getBoundingClientRect().top, this.w, this.w > 760 ? this.h : 380]], scale = Math.log10(alt / LY); g.textBaseline = 'middle'; g.lineJoin = 'round';
     const write = (o, x, y, { size = 15, color = '#eef1fa', weight = 500, gap = 8, center = false, dot: mark = 0, ring = 0 } = {}) => {
       if (x < -20 || y < 60 || x > this.w + 20 || y > this.h - 60) return false; g.font = `${weight} ${size}px Ysabeau, "Gill Sans", sans-serif`; const w = g.measureText(o.name).width, left = center ? x - w / 2 : x + gap, box = [left - 4, y - size * .62, left + w + 4, y + size * .62];
       if (mark) { g.fillStyle = color; g.beginPath(); g.arc(x, y, mark, 0, 7); g.fill(); } if (ring) { g.strokeStyle = color; g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, ring, 0, 7); g.stroke(); }
@@ -333,7 +339,7 @@ export class Universe {
 
   tell(o) {
     this.told = o; const facts = [], here = this.now?.Earth.at ?? [1, 0, 0]; let kind = '', text = o.text ?? '';
-    if (o.world) { kind = o.km ? `${english(o.type)} on ${o.world === 'Moon' ? 'the Moon' : 'Mars'}` : `Landing site on ${o.world === 'Moon' ? 'the Moon' : 'Mars'}`; if (o.km) facts.push(['Across', `${o.km >= 100 ? Math.round(o.km).toLocaleString('en') : o.km} km`]); const r = this.relief[o.world.toLowerCase()], w = this.things.get(o.world); if (r) { const h = height(r, o.n) * w.r / KM; facts.push(['Height', `${Math.abs(h).toFixed(1)} km ${h < 0 ? 'below' : 'above'} average`]); } facts.push(['Position', `${Math.abs(o.lat).toFixed(1)}° ${o.lat < 0 ? 'S' : 'N'}, ${Math.abs(o.lon).toFixed(1)}° ${o.lon < 0 ? 'W' : 'E'}`]); text = o.origin && o.km ? `Named after: ${o.origin.replace(/^"|"?\.?$/g, '').replace(/"$/, '')}.` : o.origin ? `${o.origin}.` : ''; }
+    if (o.world) { kind = o.km ? `${english(o.type)} on ${o.world === 'Moon' ? 'the Moon' : 'Mars'}` : `Landing site on ${o.world === 'Moon' ? 'the Moon' : 'Mars'}`; if (o.km) facts.push(['Across', `${o.km >= 100 ? Math.round(o.km).toLocaleString('en') : o.km} km`]); const r = this.relief[o.world.toLowerCase()], w = this.things.get(o.world); if (r) { const h = height(r, o.n) * w.r / KM; facts.push(['Height', `${Math.abs(h).toFixed(1)} km ${h < 0 ? 'below' : 'above'} average`]); } facts.push(['Position', `${Math.abs(o.lat).toFixed(1)}° ${o.lat < 0 ? 'S' : 'N'}, ${Math.abs(o.lon).toFixed(1)}° ${o.lon < 0 ? 'W' : 'E'}`]); text = origin(o); }
     else if (o.kind === 'body') { const d = len(sub(this.now[o.id].at, here)); kind = o.id === 'Sun' ? 'Star' : o.parent ? `Moon of ${o.parent === 'Earth' ? 'the Earth' : o.parent}` : o.id === 'Pluto' ? 'Dwarf planet' : 'Planet'; facts.push(['Across', `${Math.round(o.r * 2 / KM).toLocaleString('en')} km`]); if (o.id !== 'Earth') facts.push(['From Earth', `${nice(d / KM, 'km')}${lightTime(d) ? `, ${lightTime(d)} at the speed of light` : ''}`]); if (o.year && !o.parent) facts.push(['Year', o.year < 800 ? `${Math.round(o.year)} days` : `${Math.round(o.year / 365.25)} Earth years`]); }
     else if (o.kind === 'level') { /* only words */ } else if (o.kind === 'star') { kind = 'Star'; facts.push(['From Earth', nice(o.ly, 'light-years')], ['True brightness', `${nice(10 ** ((4.83 - o.abs) / 2.5), 'Suns')}`]); }
     else if (o.kind === 'host') { kind = 'Star with planets'; facts.push(['From Earth', nice(o.ly, 'light-years')], ['Known planets', o.planets]); }

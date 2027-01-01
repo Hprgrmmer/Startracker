@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { facePoint, tileBox, tileShape, leaves, pictureAt, Tiles, hips } from '../js/tiles.js';
 import { ephemeris, WORLDS, DEEP, KM, LY, MLY, CORE, milkyWay, orbit, LANDINGS } from '../js/cosmos.js';
-import { distance } from '../js/universe.js';
+import { distance, origin } from '../js/universe.js';
 import { appFiles } from '../tools/make-app.mjs';
 
 const len = v => Math.hypot(...v), sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0), read = f => new URL(`../${f}`, import.meta.url), json = f => JSON.parse(fs.readFileSync(read(f)));
@@ -42,4 +42,9 @@ test('distances read naturally', () => {
 });
 test('the installed app keeps an up-to-date list of its files', async () => {
   const self = {}; new Function('self', fs.readFileSync(read('app-files.js'), 'utf8'))(self); assert.deepEqual(self.APP, await appFiles(), 'run: node tools/make-app.mjs');
+});
+test('crater cards name people in full', () => {
+  assert.equal(origin({ name: 'Gale', km: 154, origin: 'Walter F.; Australian astronomer (1865-1945).' }), 'Named after Walter F. Gale, Australian astronomer (1865-1945).');
+  assert.equal(origin({ name: 'Tycho', km: 85, origin: 'Tycho Brahe; Danish astronomer (1546-1601).' }), 'Named after Tycho Brahe, Danish astronomer (1546-1601).');
+  assert.equal(origin({ name: 'Apollo 11', km: 0, origin: 'First people on the Moon, 1969' }), 'First people on the Moon, 1969.');
 });
