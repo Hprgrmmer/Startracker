@@ -45,6 +45,7 @@ h2:focus{outline:none}
 #guide .gear{margin-bottom:20px}
 figure{margin:0 0 16px;display:flex;align-items:center;gap:16px}
 figure canvas{width:190px;height:190px;border-radius:50%;flex:none;background:#050914;box-shadow:0 0 0 1px var(--edge),0 0 0 7px rgb(10 18 38/.9),0 0 0 8px var(--edge)}
+figure img{width:190px;height:190px;border-radius:50%;flex:none;object-fit:cover;box-shadow:0 0 0 1px var(--edge)}
 figcaption{font-size:15px;line-height:1.35;color:var(--ice)}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0}
 .main,.line{min-height:46px;padding:8px 20px;border-radius:24px;border:1.5px solid var(--edge);background:rgb(27 41 80/.55);font-weight:600;line-height:1.2;text-align:center}
@@ -71,6 +72,10 @@ dt{color:var(--ice)}dd{margin:0}
 #hint{position:fixed;z-index:1;top:calc(var(--bar) + 8px);left:var(--l);right:calc(var(--r) + 104px);width:fit-content;max-width:420px;margin:0 auto;padding:10px 16px;border-radius:12px;background:#1b2950;font-size:16px;line-height:1.35;pointer-events:none;text-wrap:balance}
 .text{display:inline;padding:0;border:0;background:none;font-weight:600;color:var(--rose);text-decoration:underline;text-underline-offset:4px}
 .text::after{content:"";position:absolute;inset:-10px -6px}.text{position:relative}
+#credit{position:fixed;right:calc(var(--r) + 56px);bottom:calc(var(--ribbon) + 14px);margin:0;font-size:14px;color:var(--ice);text-shadow:0 0 6px #0a1226,0 0 2px #0a1226;pointer-events:none}
+.scope{display:block;width:fit-content;margin:0 0 16px}
+a.main{display:inline-flex;align-items:center;text-decoration:none}
+#live-dialog h3{margin:0 0 10px;font-size:22px;font-weight:600}#live-dialog p{margin:0 0 14px;line-height:1.4}#live-note{color:var(--rose);font-weight:600}
 #tools .icon{width:44px;padding:0;justify-content:center}
 #tools .quiet{background:rgb(10 18 38/.45)}
 #tools .quiet:hover{background:rgb(61 80 128/.6)}

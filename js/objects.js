@@ -49,7 +49,7 @@ export function buildCatalog(csv, cons, messier, places) {
   });
   for (const s of stars) if (!s.name && s.desig && s.con) s.code = `${s.desig} ${s.con}`;
   const deep = [...messier.map(d => ({ ...d, name: DSO_NAMES[d.id] ?? d.name })), ...EXTRA_DSO].map(d => ({
-    kind: 'deep', id: d.id, name: d.name || d.id, type: d.type, typeText: TYPES[d.type] ?? 'Deep-sky object', mag: d.mag, size: d.size,
+    kind: 'deep', id: d.id, name: d.name || d.id, type: d.type, ra: d.ra, dec: d.dec, typeText: TYPES[d.type] ?? 'Deep-sky object', mag: d.mag, size: d.size,
     vec: fixed(d.ra, d.dec), fov: Math.min(40, Math.max(12, d.size / 60 * 5)) }));
   return { stars, constellations: [...conById.values()], conById, deep,
     places: places.map(([name, region, lat, lon, tz]) => ({ name, region, lat, lon, tz })) };

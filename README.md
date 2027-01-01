@@ -22,6 +22,8 @@ You need Node 20.11 or later for those two commands. The site itself is static: 
 - **Night ribbon.** The strip along the bottom is the night from sunset to sunrise in the sky's own colours. Drag it to change the time. The curve is how high the selected object climbs.
 - **Free exploring.** Drag to look around, scroll or pinch to zoom, click anything for its name, height, and rise and set times.
 - **Telescope views** of the Moon, Venus, Mercury, Jupiter with its four big moons, and Saturn's ring tilt, all computed for the time shown.
+- **Real photographs.** Zoom in on 29 showpieces, or tap "Look through a telescope", and the drawn sky gives way to the real thing at its true place, size and angle. On your own server, zooming in anywhere else fetches that patch from the same sky survey, and the Sun's page shows NASA's latest picture of it.
+- **Live from Maunakea.** Links to two cameras streaming the real night sky from Hawaii, and turns the planetarium to match either one.
 - **Realistic darkness.** Twilight, moonlight and your own sky (city, suburb or dark site) decide which stars show.
 - **Point your phone at the sky.** On a phone, tap Point and the view follows where you hold it, with an arrow toward the current tour stop. Compass readings are corrected from magnetic to true north.
 - **Follows your location.** Tap "Use my location" once and later visits update the place by themselves. The position stays in your browser.
@@ -43,6 +45,7 @@ Location and motion need HTTPS or `localhost`, and permission from you. Inside a
 | `js/sky.js` | WebGL 2: air, Milky Way, stars, ground |
 | `js/overlay.js` | Lines, names, the Moon, meteors, click targets |
 | `js/compass.js` | Phone sensors to viewing direction, magnetic correction (`js/wmm.js` holds the model) |
+| `js/photos.js` | Telescope photographs and live survey requests |
 | `js/eyepiece.js` | Telescope views |
 | `js/ribbon.js` | The night ribbon |
 
@@ -50,7 +53,7 @@ To add a sight to the tour, add an entry to `SIGHTS` in `js/stories.js`.
 
 ## Accuracy
 
-Positions come from [Astronomy Engine](https://github.com/cosinekitty/astronomy), which is good to about an arcminute. Stars are drawn without proper motion or refraction. The ground is invented, the Moon is drawn larger than life in wide views, and shower meteors are sped up.
+Photographs are long exposures, brighter and more colourful than anything the eye sees through a telescope, and bright cores are overexposed. Positions come from [Astronomy Engine](https://github.com/cosinekitty/astronomy), which is good to about an arcminute. Stars are drawn without proper motion or refraction. The ground is invented, the Moon is drawn larger than life in wide views, and shower meteors are sped up.
 
 ## Data and licences
 
@@ -58,6 +61,9 @@ Positions come from [Astronomy Engine](https://github.com/cosinekitty/astronomy)
 - Cities: [city-timezones](https://github.com/kevinroberts/city-timezones), MIT
 - Ephemeris: Astronomy Engine by Don Cross, MIT (notice in `vendor/astronomy.js`)
 - Magnetic field: World Magnetic Model 2025, NOAA/NCEI and the British Geological Survey, public domain
+- Telescope photographs: Digitized Sky Survey, STScI/NASA, coloured and served by CDS Strasbourg ([terms](http://archive.stsci.edu/dss/copyright.html)). Free for non-commercial use with credit, so check the terms before using this commercially. The Digitized Sky Surveys were produced at the Space Telescope Science Institute under U.S. Government grant NAG W-2166, from plates taken with the Oschin Schmidt Telescope on Palomar Mountain and the UK Schmidt Telescope.
+- Moon map: [Solar System Scope](https://www.solarsystemscope.com/textures/), CC BY 4.0, made grey and recompressed
+- Sun: NASA/SDO and the AIA, EVE, and HMI science teams, loaded live
 - Typeface: Ysabeau Office, SIL Open Font License (`fonts/OFL.txt`)
 
-The files in `data/` are built from those packages by the scripts in `tools/`.
+The files in `data/` are built from those packages by the scripts in `tools/`, and `tools/fetch-photos.mjs` downloads the photographs.

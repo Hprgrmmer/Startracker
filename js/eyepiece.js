@@ -16,7 +16,16 @@ function noise(x, y) {
 }
 const fbm = (x, y) => noise(x, y) * .55 + noise(x * 2.1, y * 2.1) * .3 + noise(x * 4.3, y * 4.3) * .15;
 
-let albedo; // 720 x 360 map of the near side, built once
+/** Swaps the drawn Moon for a real photographic map, brightness only. Resolves true once it's in use. */
+export async function loadMoonMap(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error(`Moon map: ${r.status}`);
+  const img = await createImageBitmap(await r.blob()), c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), g = c.getContext('2d');
+  g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, a = new Float32Array(c.width * c.height);
+  for (let i = 0; i < a.length; i++) a[i] = Math.min(1.15, d[i * 4] / 255 * 1.3 + .04);
+  albedo = a; wide = c.width; return true;
+}
+
+let wide = 720, albedo; // brightness map, `wide` by half as many; drawn here unless the real one loads
 function moonMap() {
   if (albedo) return albedo;
   albedo = new Float32Array(720 * 360);
@@ -46,7 +55,7 @@ function plane(f, zenith) { const r = norm(cross(f, zenith)); return [r, cross(r
 /** Renders the Moon's disc into a canvas `size` pixels square. */
 export function paintMoon(canvas, size, target, ms, zenith) {
   canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d'), img = g.createImageData(size, size), map = moonMap();
+  const g = canvas.getContext('2d'), img = g.createImageData(size, size), map = moonMap(), W = wide, px = W / 360;
   const f = target.vec(ms), [r, u] = plane(f, zenith), e = f.map(x => -x);
   const sun = sunFrom('Moon', ms), s = [dot(sun, r), dot(sun, u), dot(sun, e)];
   const N = pole('Moon', ms), x0 = norm(e.map((c, i) => c - dot(e, N) * N[i])), y0 = cross(N, x0), turn = libration(ms).elon;
@@ -57,7 +66,7 @@ export function paintMoon(canvas, size, target, ms, zenith) {
     if (q > 1.03) continue;
     const z = Math.sqrt(Math.max(0, 1 - q)), n = [0, 1, 2].map(k => x * r[k] + y * u[k] + z * e[k]);
     const lat = Math.asin(clamp(dot(n, N), -1, 1)) / RAD, lon = Math.atan2(dot(n, y0), dot(n, x0)) / RAD + turn;
-    const at = (a, o) => map[clamp(Math.round((90 - a) * 2), 0, 359) * 720 + ((Math.round((o + 180) * 2) % 720) + 720) % 720];
+    const at = (a, o) => map[clamp(Math.floor((90 - a) * px), 0, W / 2 - 1) * W + ((Math.floor((o + 180) * px) % W) + W) % W];
     const a = at(lat, lon), sunUp = x * s[0] + y * s[1] + z * s[2];
     const rough = (fbm(lon * 1.1 + 50, lat * 1.1) - .5) * .5 * (1 - clamp(sunUp * 2.2, 0, 1)); // relief shows near the terminator
     const light = clamp((sunUp + rough * .35) * 3.2, 0, 1) ** .8 * (.62 + .38 * clamp(sunUp, 0, 1));
@@ -82,7 +91,7 @@ export function paintEyepiece(canvas, target, ms, zenith) {
   if (target.id === 'Moon') {
     const disc = document.createElement('canvas'); paintMoon(disc, Math.round(size * .86 * dpr), target, ms, zenith);
     g.drawImage(disc, -H * .86, -H * .86, H * 1.72, H * 1.72);
-    return 'The Moon as it stands in the sky at this hour';
+    return wide > 720 ? 'The Moon as it stands in the sky at this hour. Map: Solar System Scope, from NASA data' : 'The Moon as it stands in the sky at this hour';
   }
   if (target.id === 'Jupiter') {
     const moons = jupiterMoons(ms).map(m => ({ ...m, p: flat(m.v) })), reach = Math.max(9, ...moons.map(m => Math.hypot(...m.p)));

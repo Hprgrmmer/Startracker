@@ -85,6 +85,15 @@ void main(){ float r = length(gl_PointCoord - .5) * 2.;
   float glow = vGlow * .34 * pow(max(1. - r, 0.), 2.6);
   o = vec4((mix(vC, vec3(1), core * .18) * core + vC * glow * (1. - core)) * vA, 1.); }`;
 
+const PHOTO = COMMON + `
+uniform mat3 uP; uniform float uW, uGain; uniform sampler2D uTex; out vec4 o;
+void main(){
+  vec3 q = uP * dirAt(gl_FragCoord.xy); if (q.z <= 0.) discard;
+  vec2 p = -q.xy / q.z / uW; float r = length(p) * 2.; if (r > 1.) discard;
+  vec3 c = texture(uTex, p + .5).rgb;
+  c = max(c - .07, 0.) * 1.12 * uGain * (1. - smoothstep(.62, 1., r)); // take off the plate's own sky glow, and feather into ours
+  o = vec4(c, 1.);
+}`;
 const GROUND = COMMON + `
 uniform vec3 uHor; out vec4 o;
 float ring(vec2 a, float f){ return noise(a * f + 40.) * .6 + noise(a * f * 2.3 + 9.) * .3 + noise(a * f * 5.1) * .1; }
@@ -113,7 +122,7 @@ export class Sky {
     const gl = this.gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('webgl');
     this.canvas = canvas; this.planets = []; this.count = stars.length;
-    this.air = program(gl, QUAD, AIR); this.star = program(gl, STAR_V, STAR_F); this.ground = program(gl, QUAD, GROUND);
+    this.air = program(gl, QUAD, AIR); this.star = program(gl, STAR_V, STAR_F); this.ground = program(gl, QUAD, GROUND); this.photo = program(gl, QUAD, PHOTO); this.textures = new Map();
 
     this.quad = gl.createVertexArray(); gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -144,6 +153,17 @@ export class Sky {
 
   setPlanets(planets) { this.planets = planets; this.placed = null; }
 
+  /** Uploads a photograph the first time it's drawn, and keeps the last dozen. */
+  texture(p) {
+    const { gl, textures } = this; let t = textures.get(p);
+    if (t) { textures.delete(p); textures.set(p, t); gl.bindTexture(gl.TEXTURE_2D, t); return; }
+    t = gl.createTexture(); textures.set(p, t); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p.image); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE);
+    if (textures.size > 12) { const [old, tex] = textures.entries().next().value; gl.deleteTexture(tex); textures.delete(old); }
+  }
+
   /** s: { view, m (J2000 to local), ms, dpr, seconds, twinkle, sun, moon, sunAlt, moonLit, town, limit } */
   draw(s) {
     const { gl, canvas } = this, { view } = s;
@@ -158,7 +178,15 @@ export class Sky {
       uGal: mul(GALACTIC, transpose(s.m)), uMilky: clamp((s.limit0 - 4.3) / 2, 0, 1) * .42, uTex: 0 });
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(this.points);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+    const night = clamp((s.limit0 - 2) / 2.5, 0, 1), turn = transpose(s.m);
+    for (const p of s.photos ?? []) {
+      if (p.strength * night < .01) continue; this.texture(p.source);
+      this.photo.use({ ...base, uP: mul(p.frame, turn), uW: 2 * Math.tan(p.fov * Math.PI / 360), uGain: p.strength * night, uTex: 0 });
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(this.points);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     if (this.placed !== s.ms) {
       this.placed = s.ms;

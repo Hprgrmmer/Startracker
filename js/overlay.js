@@ -20,6 +20,7 @@ export class Overlay {
     this.boxes = s.keepOut.map(b => [...b]); this.hits = [];
     const dim = clamp((s.limit0 + .5) / 3.5, 0, 1); // lines fade out in twilight
     const at = v => { const w = apply(s.m, v); return w[2] < .035 ? null : view.project(w); };
+    this.lit = s.photos?.some(p => p.strength > .5);
     const focus = s.target, lit = focus?.kind === 'constellation' ? focus : focus?.con?.lines ? focus.con : focus?.kind === 'star' ? this.cat.conById.get(focus.con) : null;
     g.lineCap = 'round'; g.lineJoin = 'round';
 
@@ -41,7 +42,7 @@ export class Overlay {
     this.cardinals(view);
 
     // Names, most important first so that they win the free space.
-    if (focus && focus.kind !== 'shower' && focus.kind !== 'group') this.marker(s, at(focus.vec(s.ms)), focus);
+    if (focus && focus.kind !== 'shower' && focus.kind !== 'group' && !(s.photos?.find(p => p.id === focus.id)?.strength > .6)) this.marker(s, at(focus.vec(s.ms)), focus);
     for (const p of s.solar) if (p.kind === 'planet' && p !== focus) {
       const q = at(p.vec(s.ms)); if (!view.visible(q) || p.light(s.ms).mag > s.limit) continue;
       this.hit(p, q, 16); this.label(p.name, q[0] + 11, q[1] + 5, font(16, 600), p.color, 1, 'left');
@@ -85,7 +86,9 @@ export class Overlay {
     const { g } = this; g.font = f; const w = g.measureText(text).width, x0 = align === 'center' ? x - w / 2 : x;
     const box = [x0 - 3, y - 14, x0 + w + 3, y + 5];
     if (this.boxes.some(b => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) return false;
-    this.boxes.push(box); g.globalAlpha = alpha; g.fillStyle = color; g.textAlign = 'left'; g.fillText(text, x0, y); g.globalAlpha = 1;
+    this.boxes.push(box); g.globalAlpha = alpha; g.textAlign = 'left';
+    if (this.lit) { g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(10,18,38,.8)'; g.strokeText(text, x0, y); } // stays readable over a photograph
+    g.fillStyle = color; g.fillText(text, x0, y); g.globalAlpha = 1;
     return true;
   }
 
@@ -115,8 +118,9 @@ export class Overlay {
   glows(s, at, dim) {
     const { g } = this, { view } = s;
     for (const d of this.cat.deep) {
+      if (s.photos?.find(p => p.id === d.id)?.strength > .6) { this.hit(d, at(d.vec()) ?? [-99, -99], 30); continue; } // the photograph speaks for itself
       const chosen = d.id === s.target?.id, q = at(d.vec()); if (!view.visible(q, 200)) continue;
-      const R = d.size / 60 * RAD * view.k / 2, strength = clamp((s.limit0 + 1.2 - d.mag) / 4, 0, 1) * dim;
+      const R = d.size / 60 * RAD * view.k / 2, strength = clamp((s.limit0 + 1.2 - d.mag) / 4, 0, 1) * dim * (1 - (s.photos?.find(p => p.id === d.id)?.strength ?? 0));
       if (R > 2 && strength > 0 && d.type !== 'oc') {
         const c = d.type === 'sfr' ? '214,170,190' : d.type === 'gc' ? '240,225,195' : '205,212,235';
         g.save(); g.translate(...q); g.globalCompositeOperation = 'lighter';
@@ -138,7 +142,7 @@ export class Overlay {
     const { g } = this, moon = s.solar.find(o => o.id === 'Moon'), sun = s.solar.find(o => o.id === 'Sun');
     const q = at(moon.vec(s.ms)); this.moonR = clamp(.26 * RAD * s.view.k, 11, 400);
     if (s.view.visible(q, this.moonR)) {
-      const size = Math.min(512, Math.ceil(this.moonR * 2 * s.dpr)), key = `${Math.round(s.ms / 12e5)}/${size}`;
+      const size = Math.min(900, Math.ceil(this.moonR * 2 * s.dpr / 32) * 32), key = `${Math.round(s.ms / 12e5)}/${size}`;
       if (this.moonKey !== key) { this.moonKey = key; paintMoon(this.moonDisc, size, moon, s.ms, s.zenith); }
       // The disc was painted with the zenith up; turn it to match the view.
       const top = s.view.project(norm(apply(s.m, moon.vec(s.ms)).map((x, i) => x + (i === 2 ? .01 : 0))));
