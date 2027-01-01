@@ -102,6 +102,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.instal
 
 <dialog id="view-dialog" aria-label="View options">
   <p id="install-row" class="row" hidden><button id="install" class="main">Install as an app</button></p>
+  <p id="install-how" role="status" hidden></p>
   <fieldset id="site"><legend>How dark is your sky?</legend>
     <label><input type="radio" name="site" id="site-city" value="city"><span>City</span></label>
     <label><input type="radio" name="site" id="site-suburb" value="suburb"><span>Suburb</span></label>

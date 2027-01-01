@@ -614,17 +614,33 @@ function bindDialogs() {
   red();
 }
 
+/** Where this browser keeps its own way to install a page, for when it doesn't offer one. */
+function installSteps(ua = navigator.userAgent) {
+  const known = ' If it’s already installed, open it like any other app.';
+  if (/iPhone|iPad/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return 'Tap your browser’s Share button, then Add to Home Screen.' + known;
+  if (/Android/.test(ua)) return 'Open your browser’s menu and choose Install app or Add to Home screen.' + known;
+  if (/Firefox\//.test(ua)) return /Windows/.test(ua) ? 'In Firefox, look for the button in the address bar that adds this page to the taskbar. If there isn’t one, open this page in Edge or Chrome and install it there.' : 'Firefox can’t install this page here. Open it in Chrome or Edge and install it there.';
+  if (/Edg\//.test(ua)) return 'In Edge, open the … menu at the top right, then More tools, Apps, Install this site as an app.' + known;
+  if (/OPR\//.test(ua)) return 'Opera may not install pages. Open this one in Edge or Chrome and install it there.';
+  if (/Chrome\//.test(ua)) return 'In Chrome, open the ⋮ menu at the top right, then Cast, save and share, Install page as app.' + known;
+  if (/Macintosh.*Safari\//.test(ua)) return 'In Safari, open the File menu and choose Add to Dock.' + known;
+  return 'Open this page in Edge or Chrome and install it there.';
+}
+
 /** Startracker can be installed from the browser: its own window and icon, and it works without a connection. */
 function bindApp() {
   if (hosted || !('serviceWorker' in navigator)) return;
   // Look for a new version now and then, for windows that stay open for days. Opening the app always gets the newest one.
   const before = navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (before) hint('Startracker has been updated. Close and reopen it to use the new version.', 9000); });
   navigator.serviceWorker.register(new URL('../sw.js', import.meta.url), { scope: new URL('..', import.meta.url).pathname, updateViaCache: 'none' }).then(r => setInterval(() => r.update().catch(() => {}), HOUR)).catch(e => console.warn('No offline copy.', e.message));
-  const row = $('install-row'), b = $('install'), apart = matchMedia('(display-mode: standalone)');
-  const offer = () => { row.hidden = !window.installOffer || apart.matches; }; // index.html catches the offer, which can come before this runs
+  const row = $('install-row'), b = $('install'), how = $('install-how'), apart = matchMedia('(display-mode: standalone)');
+  const offer = () => { row.hidden = apart.matches || !!navigator.standalone; how.hidden = true; }; // index.html catches the offer, which can come before this runs, or never
   addEventListener('beforeinstallprompt', offer); offer();
-  addEventListener('appinstalled', () => { row.hidden = true; hint('Startracker is installed. Open it like any other app, even offline.', 7000); });
-  b.onclick = async () => { $('view-dialog').close(); const p = window.installOffer; window.installOffer = null; offer(); await p?.prompt(); };
+  addEventListener('appinstalled', () => { row.hidden = how.hidden = true; hint('Startracker is installed. Open it like any other app, even offline.', 7000); });
+  b.onclick = async () => {
+    const p = window.installOffer; if (!p) { how.textContent = installSteps(); how.hidden = false; return; }
+    $('view-dialog').close(); window.installOffer = null; await p.prompt();
+  };
 }
 
 function bindTools() {
