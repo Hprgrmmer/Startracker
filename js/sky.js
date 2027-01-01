@@ -132,15 +132,14 @@ export class Sky {
 
     this.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
-    const img = new Image();
-    img.onload = () => {
+    // Fetched rather than loaded as an <img>, which a sandboxed frame would treat as cross-origin.
+    fetch(textureUrl).then(r => r.ok ? r.blob() : Promise.reject(new Error(`Milky Way image: ${r.status}`))).then(createImageBitmap).then(img => {
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.onchange?.();
-    };
-    img.src = textureUrl;
+    }).catch(e => console.error(e)); // the sky still works without it
   }
 
   setPlanets(planets) { this.planets = planets; this.placed = null; }
