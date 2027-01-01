@@ -62,6 +62,7 @@ export class Overlay {
       const q = at(c.vec()); if (!view.visible(q, -20)) continue;
       if (this.label(c.name, q[0], q[1], font(17, 400, true), c === lit ? ROSE : ICE, (c === lit ? 1 : .72) * dim, 'center')) this.hit(c, q, 30);
     }
+    if (s.pointing && focus) this.guideTo(s, focus);
     this.fly(s, at);
   }
 
@@ -96,6 +97,18 @@ export class Overlay {
     for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(p[0], p[1], r, i * Math.PI / 2 + .35, (i + 1) * Math.PI / 2 - .35); g.stroke(); }
     const name = t.name || starCode(t);
     this.label(name, p[0] + r + 8, p[1] + 6, font(20, 600), ROSE, 1, 'left') || this.label(name, p[0], p[1] + r + 22, font(20, 600), ROSE, 1, 'center');
+  }
+
+  /** While the phone is the camera: an arrow toward the target until it comes into view. */
+  guideTo(s, t) {
+    const { g } = this, { view } = s, w = apply(s.m, t.vec(s.ms)); if (w[2] < 0) return;
+    const q = view.project(w), reach = view.span * .36;
+    if (q && Math.hypot(q[0] - view.cx, q[1] - view.cy) < view.span * .42) return;
+    const a = Math.atan2(-dot(w, view.u), dot(w, view.r)), x = view.cx + Math.cos(a) * reach, y = view.cy + Math.sin(a) * reach;
+    g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = ROSE; g.beginPath(); g.moveTo(17, 0); g.lineTo(-9, -13); g.lineTo(-3, 0); g.lineTo(-9, 13); g.closePath(); g.fill(); g.restore();
+    const text = `${t.name || starCode(t)}, ${Math.round(Math.acos(clamp(dot(w, view.f), -1, 1)) / RAD)}° away`;
+    g.font = font(18, 600); g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(10,18,38,.85)'; g.lineWidth = 5;
+    g.strokeText(text, view.cx, view.cy + 6); g.fillStyle = ROSE; g.fillText(text, view.cx, view.cy + 6); g.textAlign = 'left';
   }
 
   /** Soft glows for nebulae, clusters and galaxies. */

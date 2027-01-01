@@ -1,17 +1,20 @@
 // The camera: a stereographic projection of the sky around a viewing direction.
-import { RAD, clamp, cross, dot, fromAzAlt } from './math.js';
+import { RAD, clamp, cross, dot, fromAzAlt, toAzAlt } from './math.js';
 
 export class View {
   az = 180; alt = 90; fov = 200;
   w = 1; h = 1; cx = .5; cy = .5; span = 1; // CSS pixels; span = usable short side
 
+  pose = null; // { f, r, u } from a phone's sensors, in place of az and alt
+
   update() {
+    this.k = this.span / 2 / (2 * Math.tan(this.fov * RAD / 4)); // pixels per radian at the centre
+    if (this.pose) { Object.assign(this, this.pose); [this.az, this.alt] = toAzAlt(this.f); return; }
     this.alt = clamp(this.alt, -5, 90);
     this.az = (this.az + 360) % 360;
     this.f = fromAzAlt(this.az, this.alt);
     this.r = [Math.cos(this.az * RAD), -Math.sin(this.az * RAD), 0];
     this.u = cross(this.r, this.f);
-    this.k = this.span / 2 / (2 * Math.tan(this.fov * RAD / 4)); // pixels per radian at the centre
   }
   /** Local direction to screen [x, y], or null behind the viewer. */
   project(v) {

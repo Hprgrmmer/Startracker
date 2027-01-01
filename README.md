@@ -23,9 +23,13 @@ You need Node 20.11 or later for those two commands. The site itself is static: 
 - **Free exploring.** Drag to look around, scroll or pinch to zoom, click anything for its name, height, and rise and set times.
 - **Telescope views** of the Moon, Venus, Mercury, Jupiter with its four big moons, and Saturn's ring tilt, all computed for the time shown.
 - **Realistic darkness.** Twilight, moonlight and your own sky (city, suburb or dark site) decide which stars show.
+- **Point your phone at the sky.** On a phone, tap Point and the view follows where you hold it, with an arrow toward the current tour stop. Compass readings are corrected from magnetic to true north.
+- **Follows your location.** Tap "Use my location" once and later visits update the place by themselves. The position stays in your browser.
 - **Red light mode** for using it outdoors.
 
 Keys: `/` finds something, arrows look around, `+` and `-` zoom, `Esc` closes the panel. With the ribbon focused, arrows move time by five minutes.
+
+Location and motion need HTTPS or `localhost`, and permission from you. Inside another site's frame, location is never available. Laptops and desktops have no compass, so they get location only.
 
 ## How it fits together
 
@@ -38,6 +42,7 @@ Keys: `/` finds something, arrows look around, `+` and `-` zoom, `Esc` closes th
 | `js/objects.js` | Loads the catalogues |
 | `js/sky.js` | WebGL 2: air, Milky Way, stars, ground |
 | `js/overlay.js` | Lines, names, the Moon, meteors, click targets |
+| `js/compass.js` | Phone sensors to viewing direction, magnetic correction (`js/wmm.js` holds the model) |
 | `js/eyepiece.js` | Telescope views |
 | `js/ribbon.js` | The night ribbon |
 
@@ -52,6 +57,7 @@ Positions come from [Astronomy Engine](https://github.com/cosinekitty/astronomy)
 - Stars, constellation figures, Messier objects and Milky Way outlines: [d3-celestial](https://github.com/ofrohn/d3-celestial), BSD 3-Clause (`data/LICENSE-d3-celestial.txt`)
 - Cities: [city-timezones](https://github.com/kevinroberts/city-timezones), MIT
 - Ephemeris: Astronomy Engine by Don Cross, MIT (notice in `vendor/astronomy.js`)
+- Magnetic field: World Magnetic Model 2025, NOAA/NCEI and the British Geological Survey, public domain
 - Typeface: Ysabeau Office, SIL Open Font License (`fonts/OFL.txt`)
 
 The files in `data/` are built from those packages by the scripts in `tools/`.

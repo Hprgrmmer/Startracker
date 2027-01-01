@@ -8,6 +8,7 @@ import { View } from './view.js';
 import { Sky } from './sky.js';
 import { Overlay } from './overlay.js';
 import { Ribbon } from './ribbon.js';
+import { Compass, declination } from './compass.js';
 import { hasEyepiece, paintEyepiece } from './eyepiece.js';
 
 const $ = id => document.getElementById(id);
@@ -17,14 +18,14 @@ const SITES = { city: { limit: 3.7, town: 1 }, suburb: { limit: 5, town: .42 }, 
 const LAYERS = ['lines', 'figures', 'names', 'deep', 'ecliptic', 'grid', 'red'];
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('startracker')) ?? {}; } catch { return {}; } })();
-const keep = () => { try { localStorage.setItem('startracker', JSON.stringify({ place: state.guessed ? null : state.place, show: state.show, site: state.site })); } catch { /* private mode: nothing is remembered */ } };
+const keep = () => { try { localStorage.setItem('startracker', JSON.stringify({ place: state.guessed ? null : state.place, located: state.located, show: state.show, site: state.site })); } catch { /* private mode: nothing is remembered */ } };
 
 const state = {
   show: { lines: true, figures: true, names: true, deep: true, ecliptic: false, grid: false, red: false, ...saved.show },
   site: SITES[saved.site] ? saved.site : 'dark', place: null, night: null, tour: [], step: -1, target: null, follow: false,
-  ms: Date.now(), live: false, lapse: false, move: null, auto: false, voice: false,
+  ms: Date.now(), live: false, lapse: false, move: null, pointing: false, located: !!saved.located, auto: false, voice: false,
 };
-const view = new View();
+const view = new View(), compass = new Compass();
 let cat, sky, overlay, ribbon, dirty = true, skyScale = 1;
 const guide = $('guide'), marks = $('marks');
 
@@ -49,6 +50,7 @@ function setNight(place, date, { opening = false } = {}) {
   state.tour = planTour(night, cat, state.solar, { from: state.from });
   sky?.setPlanets(state.solar.filter(o => o.kind === 'planet'));
   overlay.moonKey = null;
+  compass.magnetic = declination(place.lat, place.lon, 1970 + now / (365.25 * 864e5));
   $('place-button').textContent = place.name; $('place-button').setAttribute('aria-label', `Place: ${place.name}. Change`);
   const text = dateText(night.start, place.tz); $('date-button').textContent = text; $('date-button').setAttribute('aria-label', `Night of ${text}. Change`);
   $('date-input').value = date;
@@ -82,7 +84,7 @@ function glide(to, duration) {
   let turn = to.az - from.az; turn = ((turn + 540) % 360) - 180;
   if (calm.matches) { Object.assign(view, { az: to.az, alt: to.alt, fov: to.fov }); setTime(to.ms); return; }
   const sweep = Math.hypot(turn * Math.cos(Math.min(from.alt, to.alt) * RAD), to.alt - from.alt);
-  const wide = Math.max(0, Math.min(90, sweep * 1.1) - Math.max(from.fov, to.fov)) * .8;
+  const wide = Math.max(0, Math.min(90, sweep * 1.1) - Math.max(from.fov, to.fov)) * (state.pointing ? 0 : .8);
   state.move = { from, to, turn, wide, start: performance.now(), duration: duration ?? clamp(1300 + sweep * 16 + Math.abs(to.ms - from.ms) / HOUR * 180, 1500, 4200) };
 }
 function advance(now) {
@@ -99,10 +101,13 @@ function aim(target, ms, fov = view.fov) {
   return { az, alt: clamp(alt < fov * .32 ? lerp(alt, fov * .32, .6) : alt, 4, target.kind === 'shower' ? 72 : 88) };
 }
 function look(target, { ms = state.ms, fov = target.fov ?? view.fov } = {}) {
-  state.target = target; state.follow = true; state.live = false; stopLapse();
+  // With the phone as the camera, a target that's up right now is shown in the live sky.
+  const stay = state.pointing && state.live && Math.abs(ms - state.ms) < 2000;
+  if (state.pointing) fov = clamp(fov, 35, 65);
+  state.target = target; state.follow = true; state.live = stay; stopLapse();
   state.curve = track(state.night, target);
   ribbon.set({ curve: state.curve, current: state.tour[state.step]?.id });
-  glide({ ...aim(target, ms, fov), fov, ms });
+  glide({ ...aim(target, ms, fov), fov, ms: stay ? state.ms : ms });
 }
 
 function layout(snap) {
@@ -128,12 +133,13 @@ function frame(now) {
   layout(); advance(now);
   if (state.lapse) { setTime(state.ms + dt * 840); if (state.ms >= state.night.end) stopLapse(); }
   if (state.live && Date.now() - state.ms > 1000) setTime(Date.now());
-  if (state.follow && state.target && !state.move) { const a = aim(state.target, state.ms); if (Math.abs(a.alt - view.alt) + Math.abs(a.az - view.az) > .01) Object.assign(view, a); }
+  if (state.pointing) { view.pose = compass.step(dt); dirty = true; pointStatus(); }
+  else if (state.follow && state.target && !state.move) { const a = aim(state.target, state.ms); if (Math.abs(a.alt - view.alt) + Math.abs(a.az - view.az) > .01) Object.assign(view, a); }
   if (!dirty && calm.matches) return;
   dirty = false; view.update();
   const site = SITES[state.site], sees = { sunAlt: state.sunAlt, moonAlt: state.moonAlt, moonLit: state.moonLit, site: site.limit };
   const limit0 = limitingMagnitude(sees), limit = limitingMagnitude({ ...sees, fov: view.fov * 700 / view.span });
-  const s = { view, m: state.m, ms: state.ms, dpr: state.skyDpr, seconds: now / 1000 % 3600, twinkle: calm.matches ? 0 : 1, sun: state.sun, moon: state.moon, sunAlt: state.sunAlt,
+  const s = { view, pointing: state.pointing, m: state.m, ms: state.ms, dpr: state.skyDpr, seconds: now / 1000 % 3600, twinkle: calm.matches ? 0 : 1, sun: state.sun, moon: state.moon, sunAlt: state.sunAlt,
     moonLit: state.moonAlt > 0 ? state.moonLit ** 1.5 * clamp(state.moonAlt / 20 + .2, 0, 1) : 0, town: site.town, limit, limit0 };
   sky?.draw(s);
   overlay.draw(state.scene = { ...s, dpr: state.dpr, show: state.show, solar: state.solar, target: state.target, zenith: state.zenith, keepOut: state.keepOut });
@@ -172,7 +178,7 @@ function showIntro() {
   state.step = -1; state.target = null; state.follow = false;
   const title = el('h2', { tabIndex: -1, textContent: tonight ? `Tonight over ${place.name}` : `${dateText(night.start, place.tz, { day: 'numeric', month: 'long' })} over ${place.name}` });
   const list = tour.length && el('ol', {}, ...tour.map((s, i) => el('li', {}, el('button', { onclick: () => goStep(i) }, el('span', { textContent: time(s.at) }), el('span', { textContent: s.title })))));
-  panel('intro', title, el('p', { textContent: introText() }), list,
+  panel('intro', title, el('p', { textContent: introText() }), state.guessed && el('p', { className: 'step' }, `${place.name} is a guess from your time zone. `, canLocate ? button('Use my location', locate, 'text') : button('Choose your place', () => $('place-button').click(), 'text')), list,
     el('div', { className: 'row nav' }, tour.length ? button('Start the tour', () => goStep(0), 'main') : button('Choose another night', () => open('date'), 'main'), button('Look around', closePanel)));
   ribbon.set({ curve: null, current: null });
 }
@@ -190,13 +196,16 @@ const checkbox = (id, label, on, change) => el('label', {}, el('input', { type: 
 function goStep(i) {
   const s = state.tour[i]; if (!s) return;
   state.step = i;
-  look(s.target, { ms: s.at, fov: s.target.fov ?? 50 });
+  const here = state.pointing && state.live && nearest(track(state.night, s.target), state.ms).alt > 5, at = here ? state.ms : s.at;
+  const { az, alt } = here ? nearest(track(state.night, s.target), at) : s;
+  if (state.pointing && !here) hint(`${s.target.kind === 'shower' ? 'These are' : 'This is'} best at ${time(s.at)}, so the sky is showing that time.`, 6000);
+  look(s.target, { ms: at, fov: s.target.fov ?? 50 });
   const next = state.tour[i + 1], faint = s.sight?.faint && SITES[state.site].limit < 4.5;
   panel('stop',
-    el('p', { className: 'step', textContent: `Stop ${i + 1} of ${state.tour.length}, ${time(s.at)}` }),
-    el('h2', { tabIndex: -1, textContent: s.title }), picture(s.target, s.at),
+    el('p', { className: 'step', textContent: `Stop ${i + 1} of ${state.tour.length}, ${here ? 'up now' : time(s.at)}` }),
+    el('h2', { tabIndex: -1, textContent: s.title }), picture(s.target, at),
     el('p', { textContent: s.text }),
-    el('p', { className: 'where', textContent: whereToLook(s.az, s.alt) }),
+    el('p', { className: 'where', textContent: whereToLook(az, alt) }),
     el('p', { className: 'gear', textContent: faint ? 'Too faint for a city sky. Try it from somewhere darker.' : s.gear + '.' }),
     el('div', { className: 'row nav' },
       next ? button(`Next: ${next.title}`, () => goStep(i + 1), 'main') : button('Finish', showIntro, 'main'),
@@ -268,6 +277,79 @@ function showObject(t, { move = true } = {}) {
   guide.querySelector('h2').focus({ preventScroll: true });
 }
 
+// ---------- This device: where it is and where it points ----------
+
+let hintTimer;
+function hint(text, ms = 5000) { clearTimeout(hintTimer); $('hint').textContent = text ?? ''; $('hint').hidden = !text; if (text && ms) hintTimer = setTimeout(() => hint(), ms); }
+
+// Embedded pages aren't given the location, so this is offered only where it can work.
+const canLocate = window.top === window && !!navigator.geolocation && isSecureContext;
+
+/** Moves the sky to where the device is. `quiet` is the automatic check on later visits. */
+function locate({ quiet = false } = {}) {
+  if (quiet !== true) hint('Finding you…', 0);
+  state.fixed = Date.now();
+  navigator.geolocation.getCurrentPosition(({ coords: c }) => {
+    if (quiet !== true) hint();
+    const near = nearestCity(c.latitude, c.longitude), old = state.place, moved = angle(fromRaDec(c.longitude, c.latitude), fromRaDec(old.lon, old.lat));
+    const fresh = !state.located; state.located = true; state.guessed = false;
+    if (!fresh && moved < .1) return keep(); // within about ten kilometres the sky is the same
+    const place = { name: near.name, lat: +c.latitude.toFixed(2), lon: +c.longitude.toFixed(2), tz: near.tz };
+    setNight(place, state.tonight ? tonightDate(Date.now(), place) : state.date);
+  }, e => { if (quiet !== true) hint(e.code === 1 ? 'Location is blocked for this page. Tap the place name to type a city.' : 'Your device couldn’t find its location. Tap the place name to type a city.', 7000); }, { timeout: 12000, maximumAge: 6e5 });
+}
+/** Once allowed, keep up with the device: on every visit and whenever the page comes back into view. */
+async function relocate() {
+  if (!canLocate || Date.now() - (state.fixed ?? 0) < 15 * MIN) return;
+  const allowed = await navigator.permissions?.query({ name: 'geolocation' }).then(p => p.state, () => null) ?? 'unknown';
+  if (allowed !== 'denied' && (state.located || state.guessed && allowed === 'granted')) locate({ quiet: true });
+}
+
+const hosted = window.top !== window; // inside claude.ai, which asks for motion access itself
+const gate = hosted && window.claude?.use ? window.claude.use('permissions').catch(() => null) : Promise.resolve(null);
+
+async function startPointing() {
+  if (state.pointing) return stopPointing();
+  const b = $('point'), elsewhere = 'The sensors aren’t available here. Open this page in your phone’s own browser, such as Safari or Chrome.';
+  b.disabled = true;
+  try {
+    // Undecided viewers can wait a long time for the gate, so don't wait with them.
+    const g = await Promise.race([gate, new Promise(r => setTimeout(r, 2500, null))]);
+    if (g && await g.state?.('motion') !== 'granted') await g.request(['motion']);
+    for (const E of [window.DeviceOrientationEvent, window.DeviceMotionEvent]) if (E?.requestPermission) {
+      if (await E.requestPermission() !== 'granted') return hint('Motion access is off. Allow it when your browser asks, then tap Point again.', 7000);
+      break;
+    }
+    compass.listen();
+    for (let i = 0; i < 20 && compass.status === 'waiting'; i++) await new Promise(r => setTimeout(r, 100));
+    if (compass.status === 'waiting') { compass.stop(); return hint(elsewhere, 8000); }
+  } catch (e) { console.warn(e); compass.stop(); return hint(elsewhere, 8000); }
+  finally { b.disabled = false; }
+
+  const keepAz = view.az, now = Date.now(), { night } = state;
+  state.pointing = true; state.told = null; document.body.classList.add('pointing'); b.setAttribute('aria-pressed', 'true'); stopLapse(); state.move = null;
+  compass.step(16);
+  if (compass.status === 'relative' && compass.pose) { const f = compass.pose.f; compass.trim = keepAz - toAzAlt(f)[0]; compass.pose = null; }
+  const live = now > night.start && now < night.end;
+  if (live) { setTime(now); state.live = true; $('now').hidden = true; }
+  state.nowShown = live;
+  if (state.step < 0 && !state.target) closePanel();
+  glide({ fov: 60 }, 700);
+  navigator.wakeLock?.request('screen').then(w => { if (state.pointing) state.awake = w; else w.release(); }, () => {});
+}
+/** Says what the visitor needs to do next, once per change of sensor state. */
+function pointStatus() {
+  if (state.told === compass.status) return; state.told = compass.status;
+  if (compass.status === 'flat') return hint('Hold your phone flat for a moment so the compass can settle.', 0);
+  const when = state.nowShown ? '' : ` This is the sky at ${time(state.ms)}.`;
+  hint(compass.status === 'relative' ? `No compass here. Point at something you know, then drag sideways to line it up.${when}` : `Point your phone at the sky.${when} If it’s slightly off, drag sideways to line it up.`, 8000);
+}
+function stopPointing() {
+  if (!state.pointing) return;
+  state.pointing = false; document.body.classList.remove('pointing'); view.pose = null; view.alt = clamp(view.alt, 4, 88); compass.stop(); hint();
+  state.awake?.release().catch(() => {}); state.awake = null; $('point').setAttribute('aria-pressed', 'false'); dirty = true;
+}
+
 // ---------- Controls ----------
 
 function stopLapse() { state.lapse = false; $('lapse').setAttribute('aria-pressed', 'false'); $('lapse').setAttribute('aria-label', 'Run the night fast'); }
@@ -282,6 +364,7 @@ function bindSky() {
     const dx = e.clientX - p[0], dy = e.clientY - p[1]; fingers.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.hypot(dx, dy);
     if (fingers.size === 2) { const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(pinch / d); pinch = d; moved += 9; return; }
     if (moved < 5) return;
+    if (state.pointing) { compass.trim -= dx / view.k / RAD; return; } // lines the compass up with the real sky
     marks.classList.add('moving'); state.move = null; state.follow = false; dirty = true;
     view.az -= dx / view.k / RAD / Math.max(.25, Math.cos(view.alt * RAD)); view.alt = clamp(view.alt + dy / view.k / RAD, -5, 90);
   });
@@ -296,7 +379,7 @@ function bindSky() {
   marks.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY, -120, 120) * (e.ctrlKey ? .01 : .0018))); }, { passive: false });
   marks.addEventListener('keydown', e => {
     const d = view.fov / 14, step = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-    if (step) { view.az += step[0]; view.alt = clamp(view.alt + step[1], -5, 90); state.move = null; state.follow = false; dirty = true; }
+    if (step) { stopPointing(); view.az += step[0]; view.alt = clamp(view.alt + step[1], -5, 90); state.move = null; state.follow = false; dirty = true; }
     else if (e.key === '+' || e.key === '=') zoom(.8); else if (e.key === '-') zoom(1.25); else return;
     e.preventDefault();
   });
@@ -322,7 +405,7 @@ function bindDialogs() {
     d.addEventListener('close', () => $(name + '-button').setAttribute('aria-expanded', 'false'));
     d.addEventListener('pointerdown', e => { const b = d.getBoundingClientRect(); if (e.target === d && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)) d.close(); });
   }
-  const go = place => { $('place-dialog').close(); state.guessed = false; setNight(place, state.tonight ? tonightDate(Date.now(), place) : state.date); };
+  const go = place => { $('place-dialog').close(); state.guessed = state.located = false; setNight(place, state.tonight ? tonightDate(Date.now(), place) : state.date); };
   const listPlaces = () => {
     const raw = $('place-input').value, m = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (m && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180) {
@@ -333,14 +416,7 @@ function bindDialogs() {
     results($('place-list'), found.map(p => [p.name, p.region, () => go(p)]), q ? 'No city by that name. Try a larger one nearby, or type coordinates such as 52.5, 13.4.' : 'Type a city name.');
   };
   $('place-input').oninput = listPlaces;
-  // Embedded pages aren't given the location, so the button appears only where it can work.
-  if (window.top === window && navigator.geolocation && isSecureContext) {
-    const b = $('locate'); b.hidden = false;
-    b.onclick = () => { b.textContent = 'Finding you…'; navigator.geolocation.getCurrentPosition(({ coords: c }) => {
-      b.textContent = 'Use my location'; const near = nearestCity(c.latitude, c.longitude);
-      go({ name: near.name, lat: +c.latitude.toFixed(2), lon: +c.longitude.toFixed(2), tz: near.tz });
-    }, () => { b.textContent = 'Location is blocked. Type a city instead.'; }, { timeout: 10000 }); };
-  }
+  if (canLocate) { $('locate').hidden = false; $('locate').onclick = () => { $('place-dialog').close(); locate(); }; }
 
   const date = d => { if (d >= '1900-01-01' && d <= '2100-12-30') setNight(state.place, d); };
   $('date-input').onchange = e => e.target.value && date(e.target.value);
@@ -365,8 +441,11 @@ function bindDialogs() {
 }
 
 function bindTools() {
+  // Only things you can hold up have a use for this; laptops and desktops have no compass.
+  $('point').hidden = !('DeviceOrientationEvent' in window && matchMedia('(pointer: coarse)').matches);
+  $('point').onclick = startPointing;
   $('zoom-in').onclick = () => glide({ fov: clamp(view.fov * .6, 3, 200) }, 400); $('zoom-out').onclick = () => glide({ fov: clamp(view.fov / .6, 3, 200) }, 400);
-  $('dome').onclick = () => { state.follow = false; view.fov > 150 ? (state.target ? look(state.target) : glide({ alt: 32, fov: 85 })) : glide({ az: state.place.lat < 0 ? 0 : 180, alt: 90, fov: 198 }); };
+  $('dome').onclick = () => { stopPointing(); state.follow = false; view.fov > 150 ? (state.target ? look(state.target) : glide({ alt: 32, fov: 85 })) : glide({ az: state.place.lat < 0 ? 0 : 180, alt: 90, fov: 198 }); };
   $('lapse').onclick = () => {
     if (state.lapse) return stopLapse();
     state.move = null; state.live = false; state.lapse = true; $('lapse').setAttribute('aria-pressed', 'true'); $('lapse').setAttribute('aria-label', 'Stop');
@@ -378,7 +457,7 @@ function bindTools() {
     if (e.key === '/') { e.preventDefault(); $('search-button').click(); }
     if (e.key === 'Escape' && !guide.classList.contains('closed')) closePanel();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stopAuto(); else if (state.step >= 0) queueNext(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return stopAuto(); if (state.step >= 0) queueNext(); relocate(); });
   addEventListener('resize', () => { dirty = true; });
 }
 
@@ -393,6 +472,7 @@ async function start() {
   bindSky(); bindDialogs(); bindTools();
   const place = saved.place?.tz ? saved.place : (state.guessed = true, guessPlace());
   setNight(place, tonightDate(Date.now(), place), { opening: true });
+  relocate();
   layout(true);
   document.fonts?.ready.then(() => { ribbon.paint(); dirty = true; });
   requestAnimationFrame(t => { last = t; frame(t); });
