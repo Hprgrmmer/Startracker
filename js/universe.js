@@ -117,7 +117,7 @@ const lightTime = au => { const m = au * 8.3168; return m < 1 / 60 ? '' : m < 1.
 
 /** Where a name comes from. The official list gives people as "First name; who they were", without repeating the surname. */
 export function origin({ name, origin: text, km }) {
-  if (!text) return ''; text = text.replace(/^"|"?\.?$/g, ''); if (!km) return `${text}.`; const i = text.indexOf(';'); if (i < 0) return `Origin of the name: ${text}.`;
+  if (!text) return ''; text = text.replace(/^"|[\s".]+$/g, ''); if (!km) return `${text}.`; const i = text.indexOf(';'); if (i < 0) return `Origin of the name: ${text}.`;
   const who = text.slice(0, i).trim(), last = name.replace(/^(Mons|Montes|Rupes|Dorsa|Dorsum|Rima|Rimae|Vallis|Catena|Promontorium) /, '').replace(/^([A-Z]\. )+/, ''); return `Named after ${who.includes(last) ? who : `${who} ${last}`}, ${text.slice(i + 1).trim()}.`;
 }
 
