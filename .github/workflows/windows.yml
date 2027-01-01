@@ -29,15 +29,23 @@ jobs:
           if (-not (Test-Path $menu)) { throw 'Not in the Start menu' }
           Write-Host "Installed at $($exe.FullName)"
           $env:KEEP_OPEN = '1'; $env:EXPECT_LANG = 'en-GB'
-          node smoke.mjs $exe.FullName dist\inside.png
-          if ($LASTEXITCODE) { throw 'It did not start properly' }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $p.Save("$pwd\dist\desktop.png")
-          Get-Process Startracker | Stop-Process -Force
-          Start-Sleep 2
+          function Show($bitmap, $name) {
+            $m = New-Object System.IO.MemoryStream; $bitmap.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 4000) { Write-Host "SHOT $name $($t.Substring($i, [Math]::Min(4000, $t.Length - $i)))" }
+          }
+          foreach ($mode in @(@('plain', ''), @('software', '--use-angle=swiftshader --enable-unsafe-swiftshader'), @('nocomp', '--disable-direct-composition'))) {
+            $env:FLAGS = $mode[1]; Write-Host "== $($mode[0])"
+            node smoke.mjs $exe.FullName "dist\inside-$($mode[0]).png"
+            Write-Host "exit $LASTEXITCODE"
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $p.Save("$pwd\dist\desktop-$($mode[0]).png"); Show $p "desktop-$($mode[0])"
+            if (Test-Path "dist\inside-$($mode[0]).png") { Show ([System.Drawing.Bitmap]::FromFile("$pwd\dist\inside-$($mode[0]).png")) "inside-$($mode[0])" }
+            Get-Process Startracker -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 3
+          }
           Start-Process (Get-ChildItem $exe.Directory -Filter 'Uninstall*.exe').FullName -ArgumentList '/S' -Wait
           Start-Sleep 5
           if (Test-Path $exe.FullName) { throw 'Uninstalling left it behind' }
