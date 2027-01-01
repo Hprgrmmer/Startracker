@@ -614,12 +614,15 @@ function bindDialogs() {
   red();
 }
 
+/** The Windows program, from desktop/. It works whichever browser it was downloaded with. */
+const SETUP = 'https://github.com/Hprgrmmer/Startracker/releases/latest/download/Startracker-Setup.exe';
+
 /** Where this browser keeps its own way to install a page, for when it doesn't offer one. */
 function installSteps(ua = navigator.userAgent) {
   const known = ' If it’s already installed, open it like any other app.';
   if (/iPhone|iPad/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return 'Tap your browser’s Share button, then Add to Home Screen.' + known;
   if (/Android/.test(ua)) return 'Open your browser’s menu and choose Install app or Add to Home screen.' + known;
-  if (/Firefox\//.test(ua)) return /Windows/.test(ua) ? 'In Firefox, look for the button in the address bar that adds this page to the taskbar. If there isn’t one, open this page in Edge or Chrome and install it there.' : 'Firefox can’t install this page here. Open it in Chrome or Edge and install it there.';
+  if (/Firefox\//.test(ua)) return 'Firefox can’t install this page here. Open it in Chrome or Edge and install it there.';
   if (/Edg\//.test(ua)) return 'In Edge, open the … menu at the top right, then More tools, Apps, Install this site as an app.' + known;
   if (/OPR\//.test(ua)) return 'Opera may not install pages. Open this one in Edge or Chrome and install it there.';
   if (/Chrome\//.test(ua)) return 'In Chrome, open the ⋮ menu at the top right, then Cast, save and share, Install page as app.' + known;
@@ -637,7 +640,9 @@ function bindApp() {
   const offer = () => { row.hidden = apart.matches || !!navigator.standalone; how.hidden = true; }; // index.html catches the offer, which can come before this runs, or never
   addEventListener('beforeinstallprompt', offer); offer();
   addEventListener('appinstalled', () => { row.hidden = how.hidden = true; hint('Startracker is installed. Open it like any other app, even offline.', 7000); });
+  const windows = /Windows NT/.test(navigator.userAgent); if (windows) b.textContent = 'Download for Windows';
   b.onclick = async () => {
+    if (windows) { location.href = SETUP; how.textContent = 'Startracker-Setup.exe is downloading. Open it when it’s done. If Windows warns about an unknown publisher, choose More info, then Run anyway.'; how.hidden = false; return; }
     const p = window.installOffer; if (!p) { how.textContent = installSteps(); how.hidden = false; return; }
     $('view-dialog').close(); window.installOffer = null; await p.prompt();
   };
