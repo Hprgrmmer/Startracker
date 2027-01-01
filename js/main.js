@@ -620,10 +620,11 @@ function bindApp() {
   // Look for a new version now and then, for windows that stay open for days. Opening the app always gets the newest one.
   const before = navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (before) hint('Startracker has been updated. Close and reopen it to use the new version.', 9000); });
   navigator.serviceWorker.register(new URL('../sw.js', import.meta.url), { scope: new URL('..', import.meta.url).pathname, updateViaCache: 'none' }).then(r => setInterval(() => r.update().catch(() => {}), HOUR)).catch(e => console.warn('No offline copy.', e.message));
-  const row = $('install-row'), b = $('install'), apart = matchMedia('(display-mode: standalone)'); let ask = null;
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; row.hidden = apart.matches; });
+  const row = $('install-row'), b = $('install'), apart = matchMedia('(display-mode: standalone)');
+  const offer = () => { row.hidden = !window.installOffer || apart.matches; }; // index.html catches the offer, which can come before this runs
+  addEventListener('beforeinstallprompt', offer); offer();
   addEventListener('appinstalled', () => { row.hidden = true; hint('Startracker is installed. Open it like any other app, even offline.', 7000); });
-  b.onclick = async () => { $('view-dialog').close(); const p = ask; ask = null; row.hidden = true; await p?.prompt(); };
+  b.onclick = async () => { $('view-dialog').close(); const p = window.installOffer; window.installOffer = null; offer(); await p?.prompt(); };
 }
 
 function bindTools() {
