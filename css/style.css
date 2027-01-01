@@ -119,6 +119,27 @@ fieldset:last-child{margin:0}
 #site label:has(:checked){background:var(--rose);color:#1a1730;border-color:var(--rose);font-weight:700}
 #site label:has(:focus-visible){outline:2px solid var(--pale);outline-offset:2px}
 
+/* The universe covers the planetarium; the header stays on top. */
+#space{position:fixed;inset:0;background:#02030a}
+#space canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#space-marks{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;outline-offset:-4px}
+#space-marks:active{cursor:grabbing}
+.space header{background:linear-gradient(rgb(2 3 10/.8),transparent)}
+.space #place-button,.space #date-button,.space #live-button,.space #view-button,.space #hint{display:none}
+#space-button[aria-pressed=true]{color:var(--rose)}
+#space-card{position:absolute;left:calc(var(--l) - 4px);bottom:74px;width:min(360px,calc(100vw - 32px));max-height:calc(100% - 160px);overflow:auto;padding:16px 18px;border-radius:14px;background:rgb(5 8 20/.74)}#space-card>:last-child{margin-bottom:0}
+#space-card p{margin:0 0 12px;text-wrap:pretty}#space-card .step{color:var(--ice);font-size:16px;margin-bottom:4px}#space-card h2{margin-bottom:10px}#space-card dl{margin:0}
+#space-bar{position:absolute;inset:auto 0 0;min-height:60px;padding:8px var(--r) max(8px,env(safe-area-inset-bottom,0px)) calc(var(--l) - 12px);display:flex;align-items:center;gap:12px;background:linear-gradient(transparent,rgb(2 3 10/.85) 40%)}
+#space-stops{display:flex;overflow-x:auto;scrollbar-width:none;flex:1}
+#space-stops .quiet{padding:0 13px;border-radius:22px;flex:none;font-size:16px}
+#space-stops [aria-pressed=true]{background:var(--rose);color:#1a1730;font-weight:700}
+#space-scale{color:var(--ice);font-size:16px;white-space:nowrap;text-align:right}
+#space-tools{position:absolute;right:calc(var(--r) - 8px);bottom:74px;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+#space-tools .quiet{background:rgb(10 18 38/.6)}#space-tools .quiet:hover{background:rgb(61 80 128/.6)}#space-tools .icon{width:44px;padding:0;justify-content:center}#space-tools [aria-pressed=true]{color:var(--rose)}
+#space-credit,#space-help{position:absolute;right:var(--r);top:calc(var(--bar) + 4px);max-width:46vw;margin:0;font-size:14px;color:var(--ice);text-align:right;pointer-events:none;padding:3px 10px;border-radius:10px;background:rgb(5 8 20/.66)}
+#space-help{right:0;left:0;margin:0 auto;width:fit-content;top:calc(var(--bar) + 30px);font-size:16px;padding:8px 16px;border-radius:12px;background:#1b2950;color:var(--pale);text-align:center}
+@media(max-width:760px){#space-scale{position:absolute;right:var(--r);bottom:100%}#space-card{bottom:96px;max-height:38%}#space-card h2{font-size:28px}#space-tools{bottom:auto;top:calc(var(--bar) + 48px)}#space-help{top:auto;bottom:calc(38% + 110px);max-width:80vw}#space-credit{font-size:12px;max-width:70vw}}
+
 /* Multiplying by red leaves only long-wavelength light. */
 #red{position:fixed;inset:0;background:#ff1a00;mix-blend-mode:multiply;pointer-events:none;z-index:2}
 body.red dialog{--pale:#ff3b1f;--ice:#c92f15;--edge:#5c1408;--rose:#d92c10;--ground:#120200;--slate:#2a0703;background:#1c0503;color:#ff3b1f}

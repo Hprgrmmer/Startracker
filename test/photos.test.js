@@ -24,6 +24,6 @@ test('planets have sensible sizes and right-handed axes', () => {
   cross(j.N, j.X).forEach((c, i) => assert.ok(Math.abs(c - j.Y[i]) < 1e-9)); assert.ok(Math.abs(dot(j.N, j.X)) < 1e-9);
 });
 test('bright stars keep the easily burnt-out survey away', () => {
-  const p = new Photos([], 'http://x/'); p.glare = [[1, 0, 0]];
+  const p = new Photos([], 'http://x/'); p.glare = [{ v: [1, 0, 0], mag: 2 }];
   assert.ok(p.dazzled([1, 0, 0], .1)); assert.ok(!p.dazzled([Math.cos(.01), Math.sin(.01), 0], .1));
 });

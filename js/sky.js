@@ -1,7 +1,8 @@
 // WebGL renderer: air, Milky Way, stars and ground.
-import { apply, clamp, transpose, mul, table } from './math.js';
+import { Tiles, tileBox, facePoint, leaves, pictureAt, hips } from './tiles.js';
+import { angle, dot, apply, clamp, transpose, mul, table } from './math.js';
 
-const GALACTIC = [[-.0548755604, -.8734370902, -.4838350155], [.4941094279, -.4448296300, .7469822445], [-.8676661490, -.1980763734, .4559837762]];
+export const GALACTIC = [[-.0548755604, -.8734370902, -.4838350155], [.4941094279, -.4448296300, .7469822445], [-.8676661490, -.1980763734, .4559837762]];
 
 // Sky colour by Sun altitude: zenith rgb then horizon rgb. Also used to tint the night ribbon.
 export const SKY = [
@@ -97,6 +98,15 @@ void main(){
   c = max(c - .07, 0.) * 1.12 * uGain * (1. - smoothstep(.62, 1., r)); // take off the plate's own sky glow, and feather into ours
   o = vec4(c, max(c.r, max(c.g, c.b)));
 }`;
+const TILE_V = `#version 300 es
+in vec4 a; out vec2 t; void main(){ gl_Position = vec4(a.xy, 0, 1); t = a.zw; }`;
+const TILE_F = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform float uGain, uCover; in vec2 t; out vec4 o;
+void main(){ vec3 c = texture(uTex, t).rgb; float lit = max(c.r, max(c.g, c.b));
+  float a = uCover * smoothstep(.004, .02, lit); // the sharper survey has gaps, which stay clear
+  c = max(c - .07, 0.) * 1.12 * uGain; lit = max(c.r, max(c.g, c.b));
+  o = uCover > 0. ? vec4(c * a, a) : vec4(c, lit); }`;
 const CLOUD = COMMON + `
 uniform vec3 uCover, uGlow; uniform vec2 uWind; out vec4 o;
 float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= .5; } return s; }
@@ -140,6 +150,8 @@ export class Sky {
     if (!gl) throw new Error('webgl');
     this.canvas = canvas; this.planets = []; this.count = stars.length;
     this.air = program(gl, QUAD, AIR); this.star = program(gl, STAR_V, STAR_F); this.ground = program(gl, QUAD, GROUND); this.photo = program(gl, QUAD, PHOTO); this.cloud = program(gl, QUAD, CLOUD); this.textures = new Map();
+    this.tile = program(gl, TILE_V, TILE_F); this.sheet = gl.createVertexArray(); gl.bindVertexArray(this.sheet); this.sheetData = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.sheetData);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); this.turn = 0;
 
     this.quad = gl.createVertexArray(); gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -182,6 +194,31 @@ export class Sky {
   }
 
   /** s: { view, m (J2000 to local), ms, dpr, seconds, twinkle, sun, moon, sunAlt, moonLit, town, limit } */
+  /** Gives the sky its photographs: a coarse set that ships with the page, and two sharper surveys when other sites can be reached. */
+  survey(base, online) {
+    const { gl } = this, done = t => { t.onchange = () => this.onchange?.(); return t; };
+    const near = done(new Tiles(gl, { url: (o, p) => new URL(`${p}.webp`, base).href, min: 1, max: 1 }));
+    this.dss = online ? done(new Tiles(gl, { url: hips('https://alasky.cds.unistra.fr/DSS/DSSColor'), max: 9, base: near })) : near;
+    this.sharp = online ? done(new Tiles(gl, { url: hips('https://alasky.cds.unistra.fr/Pan-STARRS/DR1/color-z-zg-g'), max: 11 })) : null;
+  }
+  /** Lays tiles over the view, each bent to the sky's curve. */
+  tiles(set, s, gain, cover) {
+    const { gl } = this, { view } = s, turn = transpose(s.m), eye = apply(turn, view.f), reach = Math.max(...[[0, 0], [view.w, 0], [0, view.h], [view.w, view.h]].map(([x, y]) => angle(view.unproject(x, y), view.f))) * Math.PI / 180;
+    const want = 560 / Math.min(s.dpr, 1.5), list = leaves((t, o) => Math.acos(clamp(dot(t.mid, eye), -1, 1)) > t.r + reach ? false : 1.02 / 2 ** o * view.k < want || null, set.max);
+    gl.bindVertexArray(this.sheet); gl.bindBuffer(gl.ARRAY_BUFFER, this.sheetData); gl.activeTexture(gl.TEXTURE0); this.tile.use({ uTex: 0, uGain: gain, uCover: cover });
+    for (const [o, p] of list) {
+      const t = set.find(o, p, this.turn); if (!t) continue;
+      const b = tileBox(o, p), n = o < 3 ? 12 : o < 6 ? 6 : 3, grid = [], v = [];
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+        const q = view.project(apply(s.m, facePoint(b.face, b.x + i / n * b.size, b.y + j / n * b.size)));
+        grid.push(q && [q[0] / view.w * 2 - 1, 1 - q[1] / (view.h - s.foot) * 2, ...pictureAt(t, i / n, j / n)]);
+      }
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j, c = [grid[a], grid[a + 1], grid[a + n + 1], grid[a + n + 2]]; if (c.every(Boolean)) v.push(...c[0], ...c[1], ...c[2], ...c[1], ...c[2], ...c[3]); }
+      gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, v.length / 4);
+    }
+    gl.bindVertexArray(this.quad);
+  }
+
   draw(s) {
     const { gl, canvas } = this, { view } = s;
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -197,6 +234,11 @@ export class Sky {
 
     gl.enable(gl.BLEND);
     const night = clamp((s.limit0 - 2) / 2.5, 0, 1), axes = [view.f, view.r, view.u].map(v => apply(transpose(s.m), v));
+    this.turn++;
+    if (this.dss && s.survey?.wide * night > .01) {
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); this.tiles(this.dss, s, s.survey.wide * night, 0);
+      if (this.sharp && s.survey.sharp > .01) { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.tiles(this.sharp, s, night, s.survey.sharp); }
+    }
     for (const p of s.photos ?? []) {
       if (p.strength * night < .01) continue; this.texture(p.source);
       gl.blendFunc(gl.ONE, p.by ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE_MINUS_SRC_COLOR); const [uA, uB, uD] = axes.map(v => apply(p.frame, v));
@@ -228,7 +270,7 @@ export class Sky {
 
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
-function program(gl, vs, fs) {
+export function program(gl, vs, fs) {
   const p = gl.createProgram();
   for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
     const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);

@@ -139,7 +139,7 @@ function frame(now) {
   if (state.live && Date.now() - state.ms > clamp(view.fov * 200, 30, 1000)) setTime(Date.now());
   if (state.pointing) { view.pose = compass.step(dt); dirty = true; pointStatus(); }
   else if (state.follow && state.target && !state.move) { const a = aim(state.target, state.ms); if (Math.abs(a.alt - view.alt) + Math.abs(a.az - view.az) > Math.min(.01, view.fov * 5e-4)) Object.assign(view, a); }
-  if (!dirty && calm.matches) return;
+  if (!$('space').hidden || !dirty && calm.matches) return;
   if (state.watching) fitLens();
   dirty = false; view.update();
   // Up close on something with a photograph, the sky is shown dark even by day, or there would be nothing to see.
@@ -150,12 +150,15 @@ function frame(now) {
   const s = { view, watching: state.watching, clouds: cloudsAt(state.ms), pointing: state.pointing, m: state.m, ms: state.ms, dpr: state.skyDpr, seconds: now / 1000 % 3600, twinkle: calm.matches ? 0 : 1, sun: state.sun, moon: state.moon, sunAlt,
     moonLit: close < 1 && state.moonAlt > 0 ? state.moonLit ** 1.5 * clamp(state.moonAlt / 20 + .2, 0, 1) : 0, town: site.town, limit, limit0 };
   const mid = apply(transpose(state.m), view.f);
-  s.photos = state.show.photos && !state.watching ? photos.visible(mid, view.fov) : [];
-  if (state.show.photos && !state.watching && !state.move && limit0 > 3 && view.alt > 0) photos.settle(mid, view.fov);
-  credit(limit0 > 3 && !state.watching ? s.photos.filter(p => p.strength > .5) : []);
+  const shown = state.show.photos && !state.watching, x = clamp((18 - view.fov) / 11, 0, 1), wide = shown ? x * x * (3 - 2 * x) : 0, glare = view.fov < .8 && photos.dazzled(mid, .03 + view.fov * .5);
+  s.foot = document.querySelector('footer').offsetHeight;
+  s.survey = { wide: wide * (glare ? clamp(view.fov * .6, .05, .35) : 1), sharp: shown && !glare && mid[2] > -.47 && !photos.dazzled(mid, .2) ? clamp((.32 - view.fov) / .12, 0, 1) : 0 }; // a bright star would white everything out
+  s.glow = shown && view.fov < .5 && limit0 > 2 ? photos.beside(mid, .05 + view.fov * .7) : [];
+  s.photos = shown ? photos.visible(mid, view.fov, wide) : [];
+  credit(limit0 > 3 && !state.watching ? s.photos.filter(p => p.strength > .5) : [], wide > .5, !hosted && s.survey.sharp > .5);
   if (!state.watching) sky?.draw(s);
-  // Inside claude.ai only the photographs that ship with the page are there, so say why the rest stays black.
-  if (hosted && !state.toldBlank && state.show.photos && view.fov < .6 && !state.move && !s.photos.some(p => p.strength > .3) && !['moon', 'sun', 'planet'].includes(state.target?.kind)) { state.toldBlank = true; hint('There’s no photograph of this spot here. Pick an object in Find to see one up close.', 7000); }
+  // Inside claude.ai only the pictures that ship with the page are there, so say why most of the sky stays soft up close.
+  if (hosted && !state.toldBlank && state.show.photos && view.fov < .6 && !state.move && !s.photos.some(p => p.strength > .3) && !['moon', 'sun', 'planet'].includes(state.target?.kind)) { state.toldBlank = true; hint('The sky is soft up close here. It’s sharp everywhere when Startracker runs on your computer, and in Find’s photographed objects.', 7000); }
   lenses();
   overlay.draw(state.scene = { ...s, dpr: state.dpr, show: state.show, solar: state.solar, target: state.target, zenith: state.zenith, keepOut: state.keepOut });
   $('dome').setAttribute('aria-pressed', view.fov > 150);
@@ -222,9 +225,22 @@ function telescope(target, wide = target.fov ?? 40) {
   }, 'line scope');
   return b;
 }
+/** Opens the 3D universe, in front of the planetarium. Its code and data load the first time. */
+let space = null;
+async function toSpace(id) {
+  stopAuto(); stopLapse(); stopPointing(); $('space').hidden = false; document.body.classList.add('space'); $('space-button').setAttribute('aria-pressed', 'true'); $('space-button').querySelector('span').textContent = 'Back to my sky';
+  try {
+    space ??= new (await import('./universe.js')).Universe($('space'), { cat, photos, online: !hosted, calm: calm.matches });
+    if (matchMedia('(pointer: coarse)').matches) $('space-help').textContent = 'Pinch to travel, drag to look around, and tap any name to fly there.';
+    if (!state.toldSpace) { state.toldSpace = true; const done = () => { $('space-help').hidden = true; }; setTimeout(done, 9000); $('space').addEventListener('wheel', done, { once: true }); } if ($('space').hidden) return;
+    space.show(Math.abs(state.ms - Date.now()) < 864e5 ? Date.now() : state.ms, id); $('space-marks').focus({ preventScroll: true });
+  } catch (e) { console.error(e); space = null; leaveSpace(); hint('The 3D universe didn’t load. Check your connection and try again.', 7000); }
+}
+function leaveSpace() { space?.hide(); $('space').hidden = true; document.body.classList.remove('space'); $('space-button').setAttribute('aria-pressed', 'false'); $('space-button').querySelector('span').textContent = 'Universe'; dirty = true; }
+
 let credited;
-function credit(shown) {
-  const by = [...new Set(shown.map(p => p.by))].filter(Boolean), old = shown.some(p => !p.by && !p.source.sharp), sharp = shown.some(p => p.source.sharp);
+function credit(shown, survey, finer) {
+  const by = [...new Set(shown.map(p => p.by))].filter(Boolean), old = (survey && !finer) || shown.some(p => !p.by), sharp = finer;
   const text = [by.length && `${by.join(' and ')} (NASA, ESA, ${by.includes('Webb') ? 'CSA, ' : ''}STScI)`, old && 'Digitized Sky Survey, STScI/NASA, coloured by CDS', sharp && 'Pan-STARRS, PS1 Science Consortium, via CDS'].filter(Boolean).join('; ');
   if (text === credited) return; credited = text; $('credit').textContent = text && `Photograph: ${text}`; $('credit').hidden = !text;
 }
@@ -325,7 +341,7 @@ function showObject(t, { move = true } = {}) {
   if (e.day) facts.push(['Tonight', 'not up while it’s dark']);
   const back = state.paused ?? null, low = !e.day && ms === state.ms && altNow < 8 && e.top.alt > 8 && t.kind !== 'sun';
   panel('object', el('p', { className: 'step', textContent: kindText(t) }), el('h2', { tabIndex: -1, textContent: t.name || starCode(t) }), picture(t, ms),
-    story && el('p', { textContent: story }), where, up && telescope(t), el('dl', {}, ...facts.flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })])),
+    story && el('p', { textContent: story }), where, el('div', { className: 'row scope' }, up && telescope(t), inSpace(t) && button('Explore in 3D', () => toSpace(inSpace(t)))), el('dl', {}, ...facts.flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })])),
     el('div', { className: 'row nav' }, low && button(`See it at ${time(e.top.t)}`, () => { showObject(t, { move: false }); look(t, { ms: e.top.t }); point(e.top.t); }, 'main'),
       button(back !== null ? 'Back to the tour' : 'Show the tour', () => { state.paused = null; back !== null ? goStep(back) : showIntro(); }), button('Close', () => { closePanel(); })));
   if (move && up) look(t, { ms, fov: ms === state.ms ? Math.min(t.fov ?? 50, Math.max(view.fov, 12)) : t.fov });
@@ -334,6 +350,9 @@ function showObject(t, { move = true } = {}) {
 }
 
 // ---------- This device: where it is and where it points ----------
+
+/** The object's name in the 3D universe, if it's there. */
+const inSpace = t => ['planet', 'moon', 'sun'].includes(t.kind) ? t.id : photos.best(t.id) ? t.id : null;
 
 let hintTimer;
 function hint(text, ms = 5000) { clearTimeout(hintTimer); $('hint').textContent = text ?? ''; $('hint').hidden = !text; if (text && ms) hintTimer = setTimeout(() => hint(), ms); }
@@ -576,6 +595,11 @@ function bindDialogs() {
   const status = t => { const tr = track(state.night, t), a = nearest(tr, state.ms).alt, e = events(tr); return a > 0 ? `up in the ${wind(nearest(tr, state.ms).az)}` : e.rise && e.rise > state.ms ? `rises ${time(e.rise)}` : e.top.alt > 0 ? 'has set' : 'not up tonight'; };
   const listObjects = () => {
     const q = fold($('search-input').value);
+    if (space?.open) {
+      const found = q ? match(space.all(), q, o => [o.name, /^(M|NGC |IC )\d/.test(o.id ?? '') ? o.id : ''], 9) : ['Moon', 'Mars', 'Jupiter', 'Saturn', 'Pluto', 'M42', 'M31', 'M104'].map(id => space.things.get(id)).filter(Boolean);
+      const what = o => o.world ? `on ${o.world === 'Moon' ? 'the Moon' : 'Mars'}` : { star: 'star', host: 'star with planets', galaxy: 'galaxy', nebula: 'nebula or cluster' }[o.kind] ?? '';
+      return results($('search-list'), found.map(o => [o.name, what(o), () => { $('search-dialog').close(); $('space-marks').focus({ preventScroll: true }); space.choose(o); }]), 'Nothing by that name. Try a planet, a crater, a star or a galaxy.');
+    }
     const upNow = t => nearest(track(state.night, t), state.ms).alt > 5;
     const found = q ? match(all(), q, t => [t.name, t.id, t.english ?? '', t.desig ? starCode(t) : ''], 9) : [...state.solar.filter(o => o.id !== 'Sun'), ...cat.deep.filter(d => photos.best(d.id)?.by && upNow(d))];
     results($('search-list'), found.map(t => [t.name || starCode(t), status(t), () => { $('search-dialog').close(); showObject(t); }]), 'Nothing by that name. Try a planet, a constellation, a bright star or a Messier number.');
@@ -590,10 +614,21 @@ function bindDialogs() {
   red();
 }
 
+/** Startracker can be installed from the browser: its own window and icon, and it works without a connection. */
+function bindApp() {
+  if (hosted || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register(new URL('../sw.js', import.meta.url), { scope: new URL('..', import.meta.url).pathname }).catch(e => console.warn('No offline copy.', e.message));
+  const row = $('install-row'), b = $('install'), apart = matchMedia('(display-mode: standalone)'); let ask = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; row.hidden = apart.matches; });
+  addEventListener('appinstalled', () => { row.hidden = true; hint('Startracker is installed. Open it like any other app, even offline.', 7000); });
+  b.onclick = async () => { $('view-dialog').close(); const p = ask; ask = null; row.hidden = true; await p?.prompt(); };
+}
+
 function bindTools() {
   // Only things you can hold up have a use for this; laptops and desktops have no compass.
   $('point').hidden = !('DeviceOrientationEvent' in window && matchMedia('(pointer: coarse)').matches);
   $('point').onclick = startPointing;
+  $('space-button').onclick = () => $('space').hidden ? toSpace() : leaveSpace();
   $('zoom-in').onclick = () => glide({ fov: clamp(view.fov * .6, CLOSEST, 200) }, 400); $('zoom-out').onclick = () => glide({ fov: clamp(view.fov / .6, CLOSEST, 200) }, 400);
   $('dome').onclick = () => { stopPointing(); state.follow = false; view.fov > 150 ? (state.target ? look(state.target) : glide({ alt: 32, fov: 85 })) : glide({ az: state.place.lat < 0 ? 0 : 180, alt: 90, fov: 198 }); };
   $('lapse').onclick = () => {
@@ -604,6 +639,7 @@ function bindTools() {
   $('now').onclick = () => { stopLapse(); glide({ ms: Date.now() }, 1200); state.live = false; setTimeout(() => { state.live = true; setTime(Date.now()); }, calm.matches ? 0 : 1250); };
   addEventListener('keydown', e => {
     if (e.target.matches('input') || document.querySelector('dialog[open]')) return;
+    if (e.key === 'Escape' && !$('space').hidden) return leaveSpace();
     if (e.key === '/' && !state.watching) { e.preventDefault(); $('search-button').click(); }
     if (e.key === 'Escape' && !guide.classList.contains('closed')) closePanel();
   });
@@ -616,7 +652,7 @@ async function start() {
   try {
     const listed = name => fetch(new URL(name, shelf)).then(r => r.ok ? r.json() : []).catch(() => []);
     let wide, close; [cat, wide, close] = await Promise.all([loadCatalog(), listed('photos.json'), listed('closeups.json')]);
-    photos = new Photos([...wide, ...close], shelf, { online: !hosted }); photos.glare = cat.stars.filter(s => s.mag < 6).map(s => s.v); // inside claude.ai nothing can be fetched from other sites
+    photos = new Photos([...wide, ...close], shelf); photos.glare = cat.stars.filter(s => s.mag < 6);
   } catch (e) {
     console.error(e); return panel('stop', el('h2', { textContent: 'The star catalogue didn’t load' }), el('p', { textContent: 'Check your connection, then try again.' }), button('Try again', () => location.reload(), 'main'));
   }
@@ -625,9 +661,9 @@ async function start() {
   loadGlobes(shelf, () => { dirty = true; guide.querySelector('figure canvas')?.repaint?.(state.ms); });
   loadMoonMap(new URL('moon.jpg', shelf)).then(() => { overlay.moonKey = null; dirty = true; guide.querySelector('figure canvas')?.repaint(state.ms); }, e => console.warn(e.message));
   ribbon = new Ribbon($('ribbon'), scrub);
-  try { sky = new Sky($('sky'), cat.stars, cat.faint, 5, new URL('../data/milkyway.webp', import.meta.url).href); sky.onchange = () => { dirty = true; }; }
+  try { sky = new Sky($('sky'), cat.stars, cat.faint, 5, new URL('../data/milkyway.webp', import.meta.url).href); sky.onchange = () => { dirty = true; }; sky.survey(new URL('../worlds/sky/', import.meta.url).href, !hosted); } // inside claude.ai nothing can be fetched from other sites
   catch (e) { console.error(e); return panel('stop', el('h2', { textContent: 'This browser can’t draw the sky' }), el('p', { textContent: 'The planetarium needs WebGL 2. Turn on hardware acceleration in your browser settings, or open this page in an up-to-date browser.' })); }
-  bindSky(); bindDialogs(); bindTools(); bindLenses(); setInterval(() => { relocate(); fetchClouds(); }, 5 * MIN);
+  bindSky(); bindDialogs(); bindTools(); bindApp(); bindLenses(); setInterval(() => { relocate(); fetchClouds(); }, 5 * MIN);
   const place = saved.place?.tz ? saved.place : (state.guessed = true, guessPlace());
   setNight(place, tonightDate(Date.now(), place), { opening: true });
   relocate();

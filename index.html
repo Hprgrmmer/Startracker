@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>Startracker planetarium</title>
-<meta name="claude:search" content="Interactive planetarium that shows the real night sky for a chosen city and date, with a guided tour of what is up tonight: planets, the Moon, constellations, clusters, galaxies and meteor showers. Drag to look around or point a phone at the sky, zoom into real telescope photographs, search for an object, or scrub a ribbon from sunset to sunrise. Full-screen dark sky view, similar to Stellarium, a star chart or a sky map.">
+<meta name="claude:search" content="Interactive planetarium that shows the real night sky for a chosen city and date, with a guided tour of planets, constellations, galaxies and meteor showers. Zoom into real telescope photographs, or open a 3D universe and fly from craters on the Moon and Mars, with their names, past the planets, stars and Milky Way to the cosmic web. Full-screen dark view, similar to Stellarium, Celestia, Google Moon or a star chart.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a1226">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23152244'/%3E%3Cpath d='M5 25 12 11l9 5 6-9' stroke='%23f2b5ab' stroke-width='1.6' fill='none'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='5' cy='25' r='2.3'/%3E%3Ccircle cx='12' cy='11' r='3'/%3E%3Ccircle cx='21' cy='16' r='2'/%3E%3Ccircle cx='27' cy='7' r='2.7'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preload" href="fonts/ysabeau-office-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="manifest" href="app.webmanifest">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -20,6 +21,7 @@
   <button id="place-button" class="quiet" aria-haspopup="dialog" aria-expanded="false"></button>
   <button id="date-button" class="quiet" aria-haspopup="dialog" aria-expanded="false"></button>
   <span class="gap"></span>
+  <button id="space-button" class="quiet icon" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><ellipse cx="12" cy="12" rx="10.5" ry="3.6" transform="rotate(-24 12 12)"/></svg><span>Universe</span></button>
   <button id="search-button" class="quiet icon" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Find</span></button>
   <button id="live-button" class="quiet icon" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 11 6-3.5v9L15 13"/></svg><span>Live</span></button>
   <button id="view-button" class="quiet icon" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9m6 0h3M3 17h3m6 0h9"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg><span>View</span></button>
@@ -46,6 +48,22 @@
     <canvas aria-hidden="true"></canvas><output id="clock"></output>
   </div>
 </footer>
+
+<section id="space" aria-label="The universe in 3D" hidden>
+  <canvas id="space-sky" aria-hidden="true"></canvas>
+  <canvas id="space-marks" tabindex="0" role="application" aria-label="The universe. Drag to move, scroll to change distance, Shift and drag to tilt, and click a name to fly there."></canvas>
+  <div id="space-card" aria-live="polite" hidden></div>
+  <p id="space-credit" hidden></p>
+  <p id="space-help">Scroll to travel, drag to look around, and click any name to fly there.</p>
+  <div id="space-tools">
+    <button id="space-lit" class="quiet" aria-pressed="false">Light it all</button>
+    <button id="space-relief" class="quiet" aria-pressed="false">Steeper hills</button>
+    <button id="space-speed" class="quiet" aria-pressed="false" aria-label="Speed of time">Live</button>
+    <button id="space-in" class="quiet icon" aria-label="Closer" title="Closer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="space-out" class="quiet icon" aria-label="Farther" title="Farther"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+  </div>
+  <nav id="space-bar" aria-label="Distance"><div id="space-stops"></div><output id="space-scale"></output></nav>
+</section>
 
 <dialog id="place-dialog" aria-label="Choose a place">
   <label for="place-input">Where are you watching from?</label>
@@ -79,6 +97,7 @@
 </dialog>
 
 <dialog id="view-dialog" aria-label="View options">
+  <p id="install-row" class="row" hidden><button id="install" class="main">Install as an app</button></p>
   <fieldset id="site"><legend>How dark is your sky?</legend>
     <label><input type="radio" name="site" id="site-city" value="city"><span>City</span></label>
     <label><input type="radio" name="site" id="site-suburb" value="suburb"><span>Suburb</span></label>

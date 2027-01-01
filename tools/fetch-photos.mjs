@@ -1,9 +1,9 @@
 // Downloads the telescope photographs in photos/ from the CDS sky survey service. Run: node tools/fetch-photos.mjs
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { surveyUrl } from '../js/photos.js';
 import { buildCatalog } from '../js/objects.js';
 
+const surveyUrl = (ra, dec, fov, size) => `https://alasky.cds.unistra.fr/hips-image-services/hips2fits?${new URLSearchParams({ hips: 'CDS/P/DSS2/color', ra: ra.toFixed(5), dec: dec.toFixed(5), fov: fov.toFixed(4), width: size, height: size, projection: 'TAN', coordsys: 'icrs', format: 'jpg' })}`;
 const root = path.join(import.meta.dirname, '..'), out = path.join(root, 'photos'), read = f => fs.readFile(path.join(root, 'data', f), 'utf8');
 const { deep } = buildCatalog(await read('stars.csv'), ...(await Promise.all(['constellations.json', 'deepsky.json', 'places.json'].map(read))).map(JSON.parse));
 // Object: width of the photograph in degrees.

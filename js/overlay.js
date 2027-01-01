@@ -2,6 +2,7 @@
 import { RAD, apply, clamp, dot, fromAzAlt, norm } from './math.js';
 import { planetDisc, jupiterMoons } from './ephemeris.js';
 import { starCode } from './objects.js';
+import { bvColor } from './sky.js';
 import { paintMoon, paintGlobe, hasGlobe, reach } from './eyepiece.js';
 
 const ROSE = '#f2b5ab', ICE = '#a9bfe6', PALE = '#eef1fa';
@@ -15,6 +16,13 @@ export class Overlay {
     this.moonDisc = document.createElement('canvas'); this.meteors = []; this.hits = [];
   }
 
+  /** A bright star through a big telescope: light spread by the optics, with the four spikes of a mirror's supports. */
+  glow(star, p, view) {
+    if (!p) return; const { g } = this, [x, y] = p, fade = clamp((.5 - view.fov) / .25, 0, 1), r = (6.6 - star.mag) * .011 / view.fov * view.span, c = bvColor(star.bv).map(k => Math.round(k * 255)).join(), full = k => `rgba(${c},${k * fade})`;
+    const disc = g.createRadialGradient(x, y, 0, x, y, r); for (const [k, a] of [[0, .95], [.04, .6], [.12, .3], [.35, .11], [1, 0]]) disc.addColorStop(k, full(a)); g.fillStyle = disc; g.fillRect(x - r, y - r, r * 2, r * 2);
+    for (const [dx, dy] of [[1, 0], [0, 1]]) { const line = g.createLinearGradient(x - dx * r, y - dy * r, x + dx * r, y + dy * r); line.addColorStop(0, full(0)); line.addColorStop(.5, full(.85)); line.addColorStop(1, full(0)); const w = Math.max(1, r * .006); g.fillStyle = line; g.beginPath(); g.moveTo(x - dx * r, y - dy * r); g.lineTo(x + dy * w, y + dx * w); g.lineTo(x + dx * r, y + dy * r); g.lineTo(x - dy * w, y - dx * w); g.fill(); }
+  }
+
   draw(s) {
     const { g } = this, { view, show } = s;
     g.setTransform(s.dpr, 0, 0, s.dpr, 0, 0); g.clearRect(0, 0, view.w, view.h);
@@ -25,6 +33,7 @@ export class Overlay {
     const focus = s.target, lit = focus?.kind === 'constellation' ? focus : focus?.con?.lines ? focus.con : focus?.kind === 'star' ? this.cat.conById.get(focus.con) : null;
     g.lineCap = 'round'; g.lineJoin = 'round';
 
+    for (const star of s.glow ?? []) this.glow(star, at(star.v), view);
     if (show.grid) this.grid(view, dim);
     if (show.ecliptic) {
       g.strokeStyle = ROSE; g.globalAlpha = .5; g.setLineDash([2, 7]); g.lineWidth = 1.2; this.path(ECLIPTIC.map(at)); g.setLineDash([]);
