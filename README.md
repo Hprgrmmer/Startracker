@@ -6,7 +6,9 @@ No build step and no dependencies to install.
 
 To start it, double-click `Startracker.cmd` on Windows or `Startracker.command` on a Mac. Your browser opens by itself. Keep the small window open while you use it. The first time, a Mac may block the file: allow it under System Settings, Privacy & Security, with "Open Anyway".
 
-To make it a proper app with its own window and icon, open it in Chrome or Edge and choose View, Install as an app. If the browser doesn't offer to install it, the button says where to find that in the browser's own menu. In Safari on a Mac, use File, Add to Dock. Once installed it opens without the small window, even offline. Sky and planet photographs you've already looked at stay available.
+On Windows there is also an installer: [Startracker-Setup.exe](https://github.com/Hprgrmmer/Startracker/releases/latest/download/Startracker-Setup.exe). It isn't signed, so Windows may warn about an unknown publisher: choose More info, then Run anyway. The program shows the published site, so it updates with every push, and opens offline after the first start. Its code is in `desktop/`. To release a new installer, raise the version in `desktop/package.json`.
+
+To install it from the browser instead, with its own window and icon, open it in Chrome or Edge and choose View, Install as an app. If the browser doesn't offer to install it, the button says where to find that in the browser's own menu. In Safari on a Mac, use File, Add to Dock. Once installed it opens without the small window, even offline. Sky and planet photographs you've already looked at stay available.
 
 To get an app that updates itself from GitHub, host this repository with GitHub Pages: Settings, Pages, Deploy from a branch, root folder. On a free GitHub account the repository has to be public. Then open the Pages address and install it from there, as above. Nothing else is needed on the computer, not even Node. Every push goes live within a few minutes, and the app uses the newest version the next time it opens with a connection.
 

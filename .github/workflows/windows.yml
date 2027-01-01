@@ -1,4 +1,5 @@
 # Builds the Windows installer, then installs and opens it to check that it works.
+# A new version number in desktop/package.json also puts it on the Releases page.
 name: Windows installer
 on:
   push:
@@ -12,8 +13,8 @@ jobs:
     timeout-minutes: 20
     defaults: { run: { working-directory: desktop, shell: pwsh } }
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - run: npm ci --no-fund --no-audit
       - run: npm run build
@@ -41,9 +42,23 @@ jobs:
           Start-Sleep 5
           if (Test-Path $exe.FullName) { throw 'Uninstalling left it behind' }
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: startracker-windows
           path: |
             desktop/dist/*.exe
             desktop/dist/*.png
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with: { name: startracker-windows, path: built }
+      - run: |
+          tag="windows-v$(jq -r .version desktop/package.json)"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already out"; exit 0; fi
+          gh release create "$tag" built/Startracker-Setup.exe built/desktop.png --target "$GITHUB_SHA" --title "Startracker for Windows ${tag#windows-v}" \
+            --notes "Download Startracker-Setup.exe and double-click it. Windows may warn about an unknown publisher, because the program isn't signed: choose More info, then Run anyway."
