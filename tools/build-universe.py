@@ -2,7 +2,7 @@
 
     pip install numpy pillow requests && python3 tools/build-universe.py [step ...]
 
-Steps: sky maps moon-relief mars-relief names stars galaxies. All by default. Sources are credited in README.md.
+Steps: sky maps moon-relief mars-relief names stars galaxies quasars. All by default. Sources are credited in README.md.
 """
 import csv, html, io, json, math, pathlib, re, struct, sys, urllib.parse, zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -98,14 +98,21 @@ def comoving(z, h0=67.7, om=.31):
     x = np.linspace(0, z, 200); return float(np.trapezoid(1 / np.sqrt(om * (1 + x) ** 3 + 1 - om), x)) * 299792.458 / h0 * 3.26156
 
 def galaxies():
-    """universe/galaxies.bin: x y z in millions of light-years, and size in thousands of light-years. Distances come from redshift."""
+    """universe/galaxies.bin: x y z in millions of light-years, and size in thousands of light-years. Distances come from redshift.
+    OpenNGC for the famous ones, then the 2MASS Redshift Survey, which covers nine tenths of the sky evenly."""
     out = []; text = get('https://raw.githubusercontent.com/mattiaverga/OpenNGC/master/database_files/NGC.csv').decode('utf8')
     for r in csv.DictReader(io.StringIO(text), delimiter=';'):
         if r['Type'] not in ('G', 'GPair', 'GTrpl', 'GGroup') or not r['Redshift'] or not r['RA']: continue
         z = float(r['Redshift'])
         if not .0012 < z < .4: continue  # nearer, their own motion swamps the expansion
         d = comoving(z); out.append([*(c * d for c in unit(sexagesimal(r['RA']) * 15, sexagesimal(r['Dec']))), float(r['MajAx'] or 1) / 3438 * d * 1000])
-    np.array(out, '<f4').tofile(DATA / 'galaxies.bin'); print('galaxies', len(out))
+    near = np.array(out)[:, :3]; near = near / np.linalg.norm(near, axis=1, keepdims=True); more = []
+    for a, d, cz, size in catalogue('J/ApJS/199/26/table3', ['_RAJ2000', '_DEJ2000', 'cz', 'Riso'], 3):
+        if not cz.strip() or not .0012 < float(cz) / 299792.458 < .4: continue
+        far = comoving(float(cz) / 299792.458); more.append([*(c * far for c in unit(float(a), float(d))), 10 ** float(size or 1.3) / 3438 / 30 * far * 1000 if size.strip() else 60])
+    more = np.array(more); at = more[:, :3] / np.linalg.norm(more[:, :3], axis=1, keepdims=True)
+    known = np.concatenate([(part @ near.T).max(1) > math.cos(math.radians(.02)) for part in np.array_split(at, 40)])
+    out = np.concatenate([np.array(out), more[~known]]); out.astype('<f4').tofile(DATA / 'galaxies.bin'); print('galaxies', len(out), 'new', int((~known).sum()), 'size', np.percentile(out[:, 3], [5, 50, 95]))
 
 def sky():
     """worlds/sky: the whole sky in 48 pictures, sewn from the survey's coarsest tiles. It fills in before, or without, the sharp ones."""
@@ -119,5 +126,25 @@ def sky():
         big.save(WORLDS / 'sky' / f'{p}.webp', quality=90, method=4)
     with ThreadPoolExecutor(12) as pool: list(pool.map(one, range(48)))
 
-steps = {'sky': sky, 'maps': maps, 'moon-relief': moon_relief, 'mars-relief': mars_relief, 'names': names, 'stars': stars, 'galaxies': galaxies}
+def catalogue(table, columns, deepest):
+    """Rows of a VizieR table from its tiles, coarse levels first. Stopping early gives an even sample of a large one."""
+    out, root = {}, f'https://vizcat.cds.unistra.fr/hips/{table}'
+    def tile(o, p):
+        r = web.get(f'{root}/Norder{o}/Dir{p // 10000 * 10000}/Npix{p}.tsv', timeout=60)
+        if r.status_code == 404: return None
+        r.raise_for_status(); _, head, *rows = r.text.rstrip('\n').split('\n'); head = head.split('\t'); at = [head.index(c) for c in columns]; k = head.index('recno')
+        for row in rows: f = row.split('\t'); out[f[k]] = [f[a] for a in at]
+        return p
+    left = range(48)
+    for o in range(1, deepest + 1):
+        with ThreadPoolExecutor(6) as pool: more = [p for p in pool.map(lambda p: tile(o, p), left) if p is not None]
+        left = [p * 4 + k for p in more for k in range(4)]
+    return list(out.values())
+
+def quasars():
+    """A sample of quasars from the Sloan survey, the farthest things mapped in large numbers."""
+    rows = [(float(a), float(d), float(z)) for a, d, z in sorted(catalogue('VII/289/dr16q', ['_RAJ2000', '_DEJ2000', 'z'], 3))[::4] if z.strip() and .1 < float(z) < 7]
+    far = np.array([comoving(r[2]) for r in rows]); np.array([[*(np.array(unit(a, d)) * f), z] for (a, d, z), f in zip(rows, far)], '<f4').tofile(DATA / 'quasars.bin'); print(len(rows), 'quasars', far.min(), np.median(far), far.max())
+
+steps = {'sky': sky, 'maps': maps, 'moon-relief': moon_relief, 'mars-relief': mars_relief, 'names': names, 'stars': stars, 'galaxies': galaxies, 'quasars': quasars}
 for s in sys.argv[1:] or steps: steps[s](); print('done', s, flush=True)

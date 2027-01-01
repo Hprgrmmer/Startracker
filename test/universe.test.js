@@ -29,7 +29,7 @@ test('worlds sit at the right distances and the Moon keeps its face to us', () =
 test('the star, galaxy and name files make sense', () => {
   const { named } = json('data/universe/stars.json'), g = new Float32Array(new Uint8Array(fs.readFileSync(read('data/universe/galaxies.bin'))).buffer);
   const stars = new Float32Array(new Uint8Array(fs.readFileSync(read('data/universe/stars.bin'))).buffer), sirius = named.find(n => n[0] === 'Sirius'); assert.ok(Math.abs(len([...stars.slice(sirius[1] * 5, sirius[1] * 5 + 3)]) - 8.6) < .2);
-  assert.ok(g.length / 4 > 10000 && g.every(Number.isFinite));
+  assert.ok(g.length / 4 > 40000 && g.every(Number.isFinite));
   const find = (w, n) => json(`worlds/${w}-names.json`).find(f => f[0] === n); let [, lat, lon, km] = find('moon', 'Tycho'); assert.ok(Math.abs(lat + 43.3) < .2 && Math.abs(lon + 11.2) < .3 && Math.abs(km - 85) < 3); [, lat, lon] = find('mars', 'Olympus Mons'); assert.ok(Math.abs(lat - 18.6) < .5 && Math.abs(lon + 133.8) < .8);
   for (const w in LANDINGS) for (const [n, a, b] of LANDINGS[w]) assert.ok(Math.abs(a) <= 90 && Math.abs(b) <= 180, n);
 });

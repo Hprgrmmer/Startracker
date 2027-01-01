@@ -1,6 +1,6 @@
 // Made by tools/make-app.mjs. Run it again after changing any file.
 self.APP = {
- "version": "fb99085b4ad0",
+ "version": "c1bbfea1753c",
  "files": [
   "css/style.css",
   "data/constellations.json",
@@ -10,6 +10,7 @@ self.APP = {
   "data/places.json",
   "data/stars.csv",
   "data/universe/galaxies.bin",
+  "data/universe/quasars.bin",
   "data/universe/stars.bin",
   "data/universe/stars.json",
   "fonts/ysabeau-office-greek-wght-normal.woff2",

@@ -98,6 +98,7 @@ In the 3D universe, planets, moons, stars and galaxies sit at their real or meas
 - Stars in 3D: [HYG database](https://github.com/astronexus/HYG-Database), CC BY-SA
 - Stars with planets: [Open Exoplanet Catalogue](https://github.com/OpenExoplanetCatalogue/open_exoplanet_catalogue), MIT
 - Galaxies in 3D: [OpenNGC](https://github.com/mattiaverga/OpenNGC), CC BY-SA 4.0
+- Galaxy distances: [2MASS Redshift Survey](https://doi.org/10.1088/0067-0049/199/2/26) (Huchra and others, 2012), and quasars from the [SDSS DR16 catalogue](https://doi.org/10.3847/1538-4365/aba623) (Lyke and others, 2020, a sample), via VizieR, CDS Strasbourg
 - Typeface: Ysabeau Office, SIL Open Font License (`fonts/OFL.txt`)
 
 The files in `data/` are built from those packages by the scripts in `tools/`, `tools/build-universe.py` makes `worlds/` and `data/universe/`, and `tools/fetch-photos.mjs` and `tools/fetch-closeups.py` download the photographs.

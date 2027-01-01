@@ -99,8 +99,8 @@ const STOPS = [
   ['Nearby stars', 'Sun', () => 45 * LY, tilted(ECLIPTIC, [.5, -.8, 0], 1.6), 'Stars at their measured distances. Drag and the constellations fall apart, because their stars only line up from Earth. Green rings are stars with known planets.'],
   ['Milky Way', 'core', () => 105000 * LY, tilted(GALAXY_POLE, norm(CORE), -.75), 'Our galaxy, a few hundred billion stars. The arms follow radio measurements and the rest is a model, because nobody has photographed it from outside.'],
   ['Local galaxies', 'Milky Way', () => 5.2 * MLY, tilted(GALAXY_POLE, [-.8, -.5, 0], 1.2), 'Our galaxy and its neighbours, each a real photograph at its true distance, drawn a bit larger so you can see it. Click one to fly there.'],
-  ['Cosmic web', 'Milky Way', () => 1100 * MLY, tilted(GALAXY_POLE, [.3, -.9, 0], 1.1), 'Every dot is a real galaxy at its measured distance, 10,000 of them. They gather in clusters and threads. The empty wedges are where the Milky Way’s dust blocks our view.'],
-  ['Everything', 'Milky Way', () => 125000 * MLY, tilted(GALAXY_POLE, [-.7, .6, 0], 1.3), 'The edge of what anyone can see. This shell is the oldest light there is, mapped by the Planck satellite, from 380,000 years after the Big Bang. The galaxies mapped here fit in the small glow in the middle.'],
+  ['Cosmic web', 'Milky Way', () => 1000 * MLY, tilted(GALAXY_POLE, [.3, -.9, 0], 1.1), 'Every dot is a real galaxy at its measured distance, 45,000 of them. They gather in clusters and threads. The empty wedges are where the Milky Way’s dust blocks our view.'],
+  ['Everything', 'Milky Way', () => 125000 * MLY, tilted(GALAXY_POLE, [-.7, .6, 0], 1.3), 'The edge of what anyone can see. This shell is the oldest light there is, mapped by the Planck satellite, from 380,000 years after the Big Bang. Inside it, dots are quasars, the bright hearts of distant galaxies. They fill cones because surveys have only mapped parts of the sky.'],
 ];
 const LEVELS = [[2e4 * KM, null], [400, 'Solar System'], [3000 * LY, 'Nearby stars'], [8e5 * LY, 'Milky Way'], [60 * MLY, 'Local galaxies'], [12000 * MLY, 'Cosmic web'], [Infinity, 'Everything']];
 
@@ -169,6 +169,10 @@ export class Universe {
     quiet(this.get('data/universe/galaxies.bin', 'arrayBuffer').then(b => {
       const a = new Float32Array(b), n = a.length / 4, out = new Float32Array(n * 8); for (let i = 0; i < n; i++) { const t = (i * .618034) % 1, s = clamp(a[i * 4 + 3], 25, 260); out.set([a[i * 4], a[i * 4 + 1], a[i * 4 + 2], lerp(.62, 1, t), .8, lerp(1, .58, t), s / 1000 * 1.6, .85], i * 8); }
       this.galaxies = this.buffer(out, [[0, 3, 0], [1, 3, 12], [2, 2, 24]], 32); done();
+    }));
+    quiet(this.get('data/universe/quasars.bin', 'arrayBuffer').then(b => {
+      const a = new Float32Array(b), n = a.length / 4, out = new Float32Array(n * 8); for (let i = 0; i < n; i++) { const t = clamp(a[i * 4 + 3] / 4, 0, 1); out.set([a[i * 4], a[i * 4 + 1], a[i * 4 + 2], lerp(.6, 1, t), lerp(.82, .5, t), lerp(1, .28, t), .05, .8], i * 8); } // redder with distance, as their light is
+      this.quasars = this.buffer(out, [[0, 3, 0], [1, 3, 12], [2, 2, 24]], 32); done();
     }));
     await new Promise(r => setTimeout(r, 60)); this.milky = this.buffer(milkyWay(), [[0, 3, 0], [1, 3, 12], [2, 2, 24]], 32); done();
   }
@@ -239,7 +243,8 @@ export class Universe {
     const { gl } = this, { alt } = this; gl.viewport(0, 0, this.canvas.width, this.canvas.height); gl.clearColor(.008, .012, .028, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.activeTexture(gl.TEXTURE0);
     const edge = smooth(Math.log10(alt / MLY), 3.5, 4.5); if (edge > 0 && this.cmb) { gl.bindVertexArray(this.quad.vao); gl.bindTexture(gl.TEXTURE_2D, this.cmb); this.p.cmb.use({ ...this.cam(EDGE), uFade: edge, uTex: 0 }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     const dots = (b, unit, o) => { if (!b || o.uFade < .01) return; gl.bindVertexArray(b.vao); this.p.dots.use({ ...this.cam(unit), uMode: 1, uK: this.K * this.dpr, uDpr: this.dpr, uLimit: 0, uMax: 40, ...o }); gl.drawArrays(gl.POINTS, 0, b.n); };
-    dots(this.galaxies, MLY, { uFade: smooth(Math.log10(alt / MLY), -.9, .7) * (1 + 1.4 * smooth(Math.log10(alt / MLY), 1.2, 2.6) - 2 * smooth(Math.log10(alt / MLY), 3.4, 4.6)), uMax: 26 });
+    dots(this.galaxies, MLY, { uFade: smooth(Math.log10(alt / MLY), -.9, .7) * 1.5 * (1 + .2 * smooth(Math.log10(alt / MLY), 1.2, 2.6) - 1.05 * smooth(Math.log10(alt / MLY), 3.4, 4.6)), uMax: 26 });
+    dots(this.quasars, MLY, { uFade: smooth(Math.log10(alt / MLY), 3, 3.9) * lerp(.85, .42, smooth(Math.log10(alt / MLY), 4.2, 5)) });
     const scale = Math.log10(alt / LY); dots(this.milky, LY, { uFade: lerp(.16, .46, smooth(scale, 2, 4.6)) * (1 - .88 * smooth(scale, 5.5, 6.5)) * (1 - smooth(scale, 7.3, 8.3)), uMax: 46 });
     if (this.photos && scale > -1 && scale < 9.6) this.pictures();
     dots(this.stars, LY, { uMode: 0, uLimit: 6.6 + 4.2 * smooth(scale, .8, 3.3), uFade: 1 - smooth(scale, 3.5, 4.5) });
