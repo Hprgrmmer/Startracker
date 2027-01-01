@@ -1,0 +1,12 @@
+{
+  "name": "startracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An interactive planetarium with a guided tour of tonight's sky",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20.11" }
+}
