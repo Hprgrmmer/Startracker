@@ -1,0 +1,49 @@
+# Builds the Windows installer, then installs and opens it to check that it works.
+name: Windows installer
+on:
+  push:
+    paths: [desktop/**, .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { working-directory: desktop, shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci --no-fund --no-audit
+      - run: npm run build
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Install it and open it
+        run: |
+          Set-ItemProperty 'HKCU:\Control Panel\International' -Name iTime -Value 1
+          Start-Process dist\Startracker-Setup.exe -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Startracker.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Not installed' }
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startracker.lnk"
+          if (-not (Test-Path $menu)) { throw 'Not in the Start menu' }
+          Write-Host "Installed at $($exe.FullName)"
+          $env:KEEP_OPEN = '1'; $env:EXPECT_LANG = 'en-GB'
+          node smoke.mjs $exe.FullName dist\inside.png
+          if ($LASTEXITCODE) { throw 'It did not start properly' }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $p.Save("$pwd\dist\desktop.png")
+          Get-Process Startracker | Stop-Process -Force
+          Start-Sleep 2
+          Start-Process (Get-ChildItem $exe.Directory -Filter 'Uninstall*.exe').FullName -ArgumentList '/S' -Wait
+          Start-Sleep 5
+          if (Test-Path $exe.FullName) { throw 'Uninstalling left it behind' }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startracker-windows
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.png

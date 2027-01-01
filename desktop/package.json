@@ -1,0 +1,24 @@
+{
+  "name": "startracker-desktop",
+  "productName": "Startracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tonight's sky from where you are, and a 3D universe to fly through.",
+  "author": "Startracker",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.hprgrmmer.startracker",
+    "files": ["main.js", "offline.html"],
+    "electronLanguages": ["en-US", "en-GB"],
+    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Startracker-Setup.${ext}", "shortcutName": "Startracker" }
+  }
+}

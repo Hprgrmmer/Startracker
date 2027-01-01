@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Startracker</title>
+<style>
+body{display:grid;place-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box;background:#0a1226;color:#eef1fb;font:17px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:30em}
+h1{margin:0 0 8px;font-size:28px;font-weight:400}
+a{display:inline-block;margin-top:12px;padding:12px 24px;border-radius:99px;background:#f2b5ab;color:#0a1226;font-weight:600;text-decoration:none}
+a:focus-visible{outline:2px solid #fff;outline-offset:3px}
+</style>
+<main>
+<h1>Startracker needs a connection this once</h1>
+<p>The first start fetches the sky from the internet. After that it also opens offline. Check your connection, then try again.</p>
+<a id="again" href="#">Try again</a>
+</main>
+<script>
+const again = document.getElementById('again'); again.href = new URLSearchParams(location.search).get('site');
+addEventListener('online', () => again.click());
+</script>
+</html>
