@@ -69,7 +69,7 @@ dt{color:var(--ice)}dd{margin:0}
 
 #tools{position:fixed;right:calc(var(--r) - 8px);bottom:calc(var(--ribbon) + 10px);display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 #point[aria-pressed=true]{background:var(--rose)!important;color:#1a1730!important;font-weight:700}
-#hint{position:fixed;z-index:1;top:calc(var(--bar) + 8px);left:var(--l);right:calc(var(--r) + 104px);width:fit-content;max-width:420px;margin:0 auto;padding:10px 16px;border-radius:12px;background:#1b2950;font-size:16px;line-height:1.35;pointer-events:none;text-wrap:balance}
+#hint{position:fixed;z-index:1;top:calc(var(--bar) + 8px);left:var(--l);right:0;width:fit-content;max-width:420px;margin:0 auto;padding:10px 16px;border-radius:12px;background:#1b2950;font-size:16px;line-height:1.35;pointer-events:none;text-wrap:balance}
 .text{display:inline;padding:0;border:0;background:none;font-weight:600;color:var(--rose);text-decoration:underline;text-underline-offset:4px}
 .text::after{content:"";position:absolute;inset:-10px -6px}.text{position:relative}
 #credit{position:fixed;right:var(--r);top:calc(var(--bar) + 4px);max-width:46vw;text-align:right;margin:0;font-size:14px;color:var(--ice);padding:3px 10px;border-radius:10px;background:rgb(10 18 38/.66);pointer-events:none}
@@ -139,6 +139,7 @@ body.red dialog button:hover{background:#3a0a05}
   #guide.closed{width:auto;padding-top:0}
   #credit{left:var(--l);right:110px;max-width:none;text-align:left;font-size:12px;line-height:1.25}
   #lens{display:none}
+  #hint{right:calc(var(--r) + 104px)}
   h2{font-size:32px;margin-bottom:8px}
   #guide p{margin-bottom:10px}
   #guide .gear{margin-bottom:14px}

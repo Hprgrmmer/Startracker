@@ -193,7 +193,7 @@ function showIntro() {
   state.step = -1; state.target = null; state.follow = false;
   const title = el('h2', { tabIndex: -1, textContent: tonight ? `Tonight over ${place.name}` : `${dateText(night.start, place.tz, { day: 'numeric', month: 'long' })} over ${place.name}` });
   const list = tour.length && el('ol', {}, ...tour.map((s, i) => el('li', {}, el('button', { onclick: () => goStep(i) }, el('span', { textContent: time(s.at) }), el('span', { textContent: s.title })))));
-  panel('intro', title, el('p', { textContent: introText() }), state.guessed && !state.watching && el('p', { className: 'step' }, `${place.name} is a guess from your time zone. `, canLocate ? button('Use my location', locate, 'text') : button('Choose your place', () => $('place-button').click(), 'text')), list,
+  panel('intro', title, el('p', { textContent: introText() }), state.guessed && !state.watching && el('p', { className: 'step' }, `${place.name} is a guess from your time zone.${hosted ? ' This page can’t see your location inside Claude.' : ''} `, canLocate ? button('Use my location', locate, 'text') : button('Type your town', () => $('place-button').click(), 'text')), list,
     el('div', { className: 'row nav' }, tour.length ? button('Start the tour', () => goStep(0), 'main') : button('Choose another night', () => open('date'), 'main'), button('Look around', closePanel)));
   ribbon.set({ curve: null, current: null });
 }
@@ -237,7 +237,8 @@ function bindLenses() {
 const across = f => f >= 10 ? `${Math.round(f)}°` : f >= 1 ? `${f.toFixed(1)}°` : f * 60 >= 1 ? `${(f * 60).toFixed(f * 60 < 10 ? 1 : 0)}′` : `${Math.round(f * 3600)}″`;
 let lensed;
 function lenses() {
-  const key = across(view.fov); $('lens').style.left = `${Math.round(view.cx)}px`; if (key === lensed) return; lensed = key;
+  const key = across(view.fov); $('lens').style.left = `${Math.round(view.cx)}px`; $('hint').style.left = innerWidth > 760 ? `${Math.round(Math.max(0, 2 * view.cx - innerWidth))}px` : ''; // both centred on the sky, clear of the panel
+  if (key === lensed) return; lensed = key;
   const near = LENSES.reduce((b, l, i) => Math.abs(Math.log(l[1] / view.fov)) < Math.abs(Math.log(LENSES[b][1] / view.fov)) ? i : b, 0);
   [...$('lens').children].forEach((b, i) => b.matches('button') ? b.setAttribute('aria-pressed', i === near && view.fov < 120) : (b.textContent = `${key} across`));
 }
@@ -342,8 +343,13 @@ const hosted = window.top !== window; // inside claude.ai, which blocks other si
 // Embedded pages aren't given the location, so this is offered only where it can work.
 const canLocate = window.top === window && !!navigator.geolocation && isSecureContext;
 
-/** Moves the sky to where the device is. `quiet` is the automatic check on later visits. */
+const SYSTEM = /Mac/.test(navigator.userAgent) ? 'Check that your browser is on in System Settings, Privacy & Security, Location Services.'
+  : /Windows/.test(navigator.userAgent) ? 'Check that location is on in Windows Settings, Privacy & security, Location.' : 'Check that location is on in your system settings.';
+const BLOCKED = `Location is blocked. Click the icon left of the page address, allow location, and reload. ${SYSTEM}`;
+
+/** Moves the sky to where the device is. `quiet` is the automatic check, which only speaks up while the place is still a guess. */
 function locate({ quiet = false } = {}) {
+  const aloud = quiet !== true || state.guessed;
   if (quiet !== true) hint('Finding you…', 0);
   state.fixed = Date.now();
   navigator.geolocation.getCurrentPosition(({ coords: c }) => {
@@ -353,13 +359,19 @@ function locate({ quiet = false } = {}) {
     if (!fresh && moved < .1) return keep(); // within about ten kilometres the sky is the same
     const place = { name: near.name, lat: +c.latitude.toFixed(2), lon: +c.longitude.toFixed(2), tz: near.tz };
     setNight(place, state.tonight ? tonightDate(Date.now(), place) : state.date); hint(`Now showing the sky from where you are, near ${near.name}.`, 5000);
-  }, e => { if (quiet !== true) hint(e.code === 1 ? 'Location is blocked for this page. Tap the place name to type a city.' : 'Your device couldn’t find its location. Tap the place name to type a city.', 7000); }, { timeout: 12000, maximumAge: 6e5 });
+  }, e => {
+    state.fixed = Date.now() - 14 * MIN; // try again soon, not in a quarter of an hour
+    console.warn(`Location: ${e.message || e.code}`);
+    if (aloud) hint(e.code === 1 ? BLOCKED : `Your computer didn’t give a location. ${SYSTEM} You can also click the place name and type your town.`, 14000);
+  }, { timeout: 30000, maximumAge: 6e5 }); // a laptop's first fix, from nearby Wi-Fi, can be slow
 }
 /** Keeps up with the device: asks on the first visit, then checks on every visit, when the page comes back into view, and every quarter hour. */
 async function relocate() {
   if (!canLocate || state.watching || Date.now() - (state.fixed ?? 0) < 15 * MIN) return;
-  const allowed = await navigator.permissions?.query({ name: 'geolocation' }).then(p => p.state, () => null) ?? 'unknown';
-  if (allowed !== 'denied' && (state.located || state.guessed)) locate({ quiet: true });
+  const access = await navigator.permissions?.query({ name: 'geolocation' }).catch(() => null);
+  if (access) access.onchange = () => { if (access.state === 'granted') { state.fixed = 0; relocate(); } }; // switched on just now in the browser
+  if (access?.state === 'denied') { if (state.guessed && !state.toldBlocked) { state.toldBlocked = true; hint(BLOCKED, 14000); } return; }
+  if (state.located || state.guessed) locate({ quiet: true });
 }
 
 const gate = hosted && window.claude?.use ? window.claude.use('permissions').catch(() => null) : Promise.resolve(null);
@@ -512,6 +524,14 @@ function match(list, q, text, n) {
     .filter(r => r[0] < 3).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(r => r[2]);
 }
 
+// The place list is in English; these are names people also type.
+const LOCAL = Object.fromEntries(`Seville=Sevilla;London=Londres;Munich=München,Múnich;New York=Nueva York;Mexico City=Ciudad de México,CDMX;Cologne=Köln,Colonia;Vienna=Wien,Viena
+Rome=Roma;Milan=Milano,Milán;Lisbon=Lisboa;Florence=Firenze,Florencia;Naples=Napoli,Nápoles;Turin=Torino;Venice=Venezia,Venecia;Geneva=Genève,Genf,Ginebra;Brussels=Bruxelles,Brussel,Bruselas
+Copenhagen=København,Copenhague;Stockholm=Estocolmo;Warsaw=Warszawa,Varsovia;Prague=Praha,Praga;Athens=Atenas;Moscow=Moscú;Beijing=Pekín;Tokyo=Tokio;Hamburg=Hamburgo;Frankfurt=Fráncfort;Basel=Basilea
+Marseille=Marsella;Edinburgh=Edimburgo;Dublin=Dublín;The Hague=Den Haag,La Haya;Havana=La Habana;Jerusalem=Jerusalén;Cairo=El Cairo;Cape Town=Ciudad del Cabo;Philadelphia=Filadelfia;Kraków=Cracovia
+Bucharest=Bucarest;Belgrade=Belgrado;Istanbul=Estambul;La Coruña=A Coruña;Palma=Palma de Mallorca,Mallorca;Santa Cruz de Tenerife=Tenerife;Strasbourg=Straßburg,Estrasburgo;Nice=Niza;Bordeaux=Burdeos
+Salzburg=Salzburgo;Bern=Berna;Lausanne=Lausana;Algiers=Argel;Tangier=Tánger;Marrakesh=Marrakech;New Delhi=Nueva Delhi;Seoul=Seúl;Singapore=Singapur;Sydney=Sídney`.split(/[;\n]/).map(l => l.split('=')).map(([n, v]) => [n, v.split(',')]));
+
 function bindDialogs() {
   for (const name of ['place', 'date', 'search', 'view', 'live']) {
     const d = $(name + '-dialog');
@@ -526,10 +546,11 @@ function bindDialogs() {
       const lat = +m[1], lon = +m[2], c = nearestCity(lat, lon), name = `${Math.abs(lat)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon)}° ${lon < 0 ? 'W' : 'E'}`;
       return results($('place-list'), [[name, `near ${c.name}`, () => go({ name, lat, lon, tz: c.tz })]]);
     }
-    const q = fold(raw), found = q ? match(cat.places, q, p => [p.name, `${p.name} ${p.region}`], 8) : [];
+    const q = fold(raw), found = q ? match(cat.places, q, p => [p.name, `${p.name} ${p.region}`, ...(LOCAL[p.name] ?? [])], 8) : [];
     results($('place-list'), found.map(p => [p.name, p.region, () => go(p)]), q ? 'No city by that name. Try a larger one nearby, or type coordinates such as 52.5, 13.4.' : 'Type a city name.');
   };
   $('place-input').oninput = listPlaces;
+  $('no-locate').hidden = canLocate;
   if (canLocate) { $('locate').hidden = false; $('locate').onclick = () => { $('place-dialog').close(); locate(); }; }
 
   // The cameras stand side by side on Maunakea, one looking east and one west.
