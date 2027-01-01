@@ -30,22 +30,18 @@ jobs:
           Write-Host "Installed at $($exe.FullName)"
           $env:KEEP_OPEN = '1'; $env:EXPECT_LANG = 'en-GB'
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Show($bitmap, $name) {
-            $m = New-Object System.IO.MemoryStream; $bitmap.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-            $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 4000) { Write-Host "SHOT $name $($t.Substring($i, [Math]::Min(4000, $t.Length - $i)))" }
-          }
-          foreach ($mode in @(@('plain', ''), @('software', '--use-angle=swiftshader --enable-unsafe-swiftshader'), @('nocomp', '--disable-direct-composition'))) {
-            $env:FLAGS = $mode[1]; Write-Host "== $($mode[0])"
-            node smoke.mjs $exe.FullName "dist\inside-$($mode[0]).png"
-            Write-Host "exit $LASTEXITCODE"
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            $p.Save("$pwd\dist\desktop-$($mode[0]).png"); Show $p "desktop-$($mode[0])"
-            if (Test-Path "dist\inside-$($mode[0]).png") { Show ([System.Drawing.Bitmap]::FromFile("$pwd\dist\inside-$($mode[0]).png")) "inside-$($mode[0])" }
-            Get-Process Startracker -ErrorAction SilentlyContinue | Stop-Process -Force
-            Start-Sleep 3
-          }
+          node smoke.mjs $exe.FullName dist\inside.png
+          if ($LASTEXITCODE) { throw 'It did not start properly' }
+          # What's really on the screen: the page can report that all is well in an empty window.
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $p.Save("$pwd\dist\desktop.png")
+          $seen = @{}; for ($x = 40; $x -lt 940; $x += 6) { for ($y = 60; $y -lt 680; $y += 6) { $seen[$p.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "$($seen.Count) colours on screen"
+          if ($seen.Count -lt 50) { throw 'The window is empty' }
+          Get-Process Startracker | Stop-Process -Force
+          Start-Sleep 2
           Start-Process (Get-ChildItem $exe.Directory -Filter 'Uninstall*.exe').FullName -ArgumentList '/S' -Wait
           Start-Sleep 5
           if (Test-Path $exe.FullName) { throw 'Uninstalling left it behind' }
@@ -68,5 +64,5 @@ jobs:
       - run: |
           tag="windows-v$(jq -r .version desktop/package.json)"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already out"; exit 0; fi
-          gh release create "$tag" built/Startracker-Setup.exe built/desktop.png --target "$GITHUB_SHA" --title "Startracker for Windows ${tag#windows-v}" \
+          gh release create "$tag" built/Startracker-Setup.exe --target "$GITHUB_SHA" --title "Startracker for Windows ${tag#windows-v}" \
             --notes "Download Startracker-Setup.exe and double-click it. Windows may warn about an unknown publisher, because the program isn't signed: choose More info, then Run anyway."

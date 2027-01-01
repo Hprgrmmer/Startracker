@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 const [exe, shot] = process.argv.slice(2), port = 9333, wait = ms => new Promise(r => setTimeout(r, ms));
-const child = spawn(exe, [`--remote-debugging-port=${port}`, ...(process.env.FLAGS ?? '').split(' ').filter(Boolean)], { stdio: 'ignore', detached: !!process.env.KEEP_OPEN });
+const child = spawn(exe, [`--remote-debugging-port=${port}`], { stdio: 'ignore', detached: !!process.env.KEEP_OPEN });
 try {
   let page; for (let i = 0; i < 40 && !page; i++) { await wait(500); page = await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).then(l => l.find(t => t.type === 'page'), () => null); }
   if (!page) throw new Error('No window opened');
