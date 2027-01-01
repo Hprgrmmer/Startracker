@@ -13,7 +13,7 @@ await fs.mkdir(out, { recursive: true });
 const list = [];
 await Promise.all(Object.entries(WANT).map(async ([id, fov]) => {
   const d = deep.find(x => x.id === id); if (!d) throw new Error('No ' + id);
-  const file = id.replace(' ', '').toLowerCase() + '.jpg', res = await fetch(surveyUrl(d.ra, d.dec, fov));
+  const file = id.replace(' ', '').toLowerCase() + '.jpg', res = await fetch(surveyUrl(d.ra, d.dec, fov, fov >= 1 ? 2048 : 1024));
   if (!res.ok || !/jpe?g/.test(res.headers.get('content-type'))) throw new Error(`${id}: ${res.status}`);
   await fs.writeFile(path.join(out, file), Buffer.from(await res.arrayBuffer())); list.push({ id, file, ra: d.ra, dec: d.dec, fov });
 }));

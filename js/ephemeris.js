@@ -52,6 +52,14 @@ export function jupiterMoons(ms) {
     .map(([name, v]) => ({ name, v: [v.x * k, v.y * k, v.z * k] }));
 }
 export function pole(body, ms) { const n = A.RotationAxis(body, T(ms)).north; return [n.x, n.y, n.z]; }
+const RADIUS = { Mercury: 2440, Venus: 6052, Mars: 3396, Jupiter: 71492, Saturn: 60268 }; // equatorial, km
+/** How big a planet looks, and how it's turned towards us: J2000 axes of its pole, prime meridian and 90 degrees east, light-time corrected. */
+export function planetDisc(body, ms) {
+  const g = A.GeoVector(body, T(ms), true), d = Math.hypot(g.x, g.y, g.z), a = A.RotationAxis(body, T(ms - d * 499.005e3)), N = [a.north.x, a.north.y, a.north.z];
+  const Q = norm([-N[1], N[0], 0]), R = [N[1] * Q[2] - N[2] * Q[1], N[2] * Q[0] - N[0] * Q[2], N[0] * Q[1] - N[1] * Q[0]], w = a.spin * Math.PI / 180;
+  const X = Q.map((q, i) => q * Math.cos(w) + R[i] * Math.sin(w)), Y = Q.map((q, i) => R[i] * Math.cos(w) - q * Math.sin(w));
+  return { radius: Math.asin(RADIUS[body] / (d * A.KM_PER_AU)) * 180 / Math.PI, N, X, Y };
+}
 export const libration = ms => A.Libration(T(ms));
 /** Direction from a body to the Sun, J2000. */
 export function sunFrom(body, ms) {
@@ -117,6 +125,6 @@ export function events(tr) {
 export function limitingMagnitude({ sunAlt, moonAlt = -90, moonLit = 0, site = 6.4, fov = 60 }) {
   const [twilight] = table([[-17, 6.6], [-12, 4.9], [-8, 2.6], [-5, .2], [-2, -2], [0, -3.5], [6, -5]], sunAlt);
   const moon = moonAlt > 0 ? 1.7 * moonLit ** 1.5 * Math.min(1, moonAlt / 20 + .3) : 0;
-  const zoom = clamp(Math.log2(60 / fov), -2.5, 3) * .55;
+  const zoom = Math.max(-1.4, Math.min(4, Math.log2(60 / fov)) * (fov < 60 ? .7 : .55));
   return Math.min(site - moon, twilight) + zoom;
 }

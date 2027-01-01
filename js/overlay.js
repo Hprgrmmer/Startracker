@@ -1,7 +1,8 @@
 // Lines, names, markers, the Moon and meteors, drawn on a 2D canvas over the sky.
 import { RAD, apply, clamp, dot, fromAzAlt, norm } from './math.js';
+import { planetDisc, jupiterMoons } from './ephemeris.js';
 import { starCode } from './objects.js';
-import { paintMoon } from './eyepiece.js';
+import { paintMoon, paintGlobe, hasGlobe, reach } from './eyepiece.js';
 
 const ROSE = '#f2b5ab', ICE = '#a9bfe6', PALE = '#eef1fa';
 const font = (px, w = 500, italic) => `${italic ? 'italic ' : ''}${w} ${px}px Ysabeau, "Gill Sans", sans-serif`;
@@ -31,19 +32,19 @@ export class Overlay {
       if (i >= 0) { const p = at(ECLIPTIC[i]); this.label('Path of the Sun and planets', p[0] + 8, p[1] - 8, font(14, 500), ROSE, .85, 'left'); }
     }
     if (show.lines) for (const c of this.cat.constellations) if (c !== lit) {
-      g.strokeStyle = ICE; g.globalAlpha = .30 * dim; g.lineWidth = 1; for (const l of c.lines) this.figure(l.map(at));
+      g.strokeStyle = ICE; g.globalAlpha = .30 * dim * (this.lit ? .4 : 1); g.lineWidth = 1; for (const l of c.lines) this.figure(l.map(at));
     }
     const figure = lit?.lines ?? focus?.lines;
-    if (figure) { g.strokeStyle = ROSE; g.globalAlpha = .85 * Math.max(.5, dim); g.lineWidth = 1.5; for (const l of figure) this.figure(l.map(at)); }
+    if (figure) { g.strokeStyle = ROSE; g.globalAlpha = .85 * Math.max(.5, dim) * (this.lit ? .35 : 1); g.lineWidth = 1.5; for (const l of figure) this.figure(l.map(at)); }
     g.globalAlpha = 1;
 
     this.glows(s, at, dim);
-    this.sunAndMoon(s, at);
+    this.sunAndMoon(s, at); this.planets(s, at); if (s.watching) this.pins(s, at);
     this.cardinals(view);
 
     // Names, most important first so that they win the free space.
-    if (focus && focus.kind !== 'shower' && focus.kind !== 'group' && !(s.photos?.find(p => p.id === focus.id)?.strength > .6)) this.marker(s, at(focus.vec(s.ms)), focus);
-    for (const p of s.solar) if (p.kind === 'planet' && p !== focus) {
+    if (focus && focus.kind !== 'shower' && focus.kind !== 'group' && !s.photos?.some(p => p.id === focus.id && p.strength > .6) && !this.discs.has(focus.id)) this.marker(s, at(focus.vec(s.ms)), focus);
+    for (const p of s.solar) if (p.kind === 'planet' && p !== focus && !this.discs.has(p.id)) {
       const q = at(p.vec(s.ms)); if (!view.visible(q) || p.light(s.ms).mag > s.limit) continue;
       this.hit(p, q, 16); this.label(p.name, q[0] + 11, q[1] + 5, font(16, 600), p.color, 1, 'left');
     }
@@ -117,8 +118,8 @@ export class Overlay {
   /** Soft glows for nebulae, clusters and galaxies. */
   glows(s, at, dim) {
     const { g } = this, { view } = s;
-    for (const d of this.cat.deep) {
-      if (s.photos?.find(p => p.id === d.id)?.strength > .6) { this.hit(d, at(d.vec()) ?? [-99, -99], 30); continue; } // the photograph speaks for itself
+    if (!s.watching) for (const d of this.cat.deep) {
+      if (s.photos?.some(p => p.id === d.id && p.strength > .6)) { this.hit(d, at(d.vec()) ?? [-99, -99], 30); continue; } // the photograph speaks for itself
       const chosen = d.id === s.target?.id, q = at(d.vec()); if (!view.visible(q, 200)) continue;
       const R = d.size / 60 * RAD * view.k / 2, strength = clamp((s.limit0 + 1.2 - d.mag) / 4, 0, 1) * dim * (1 - (s.photos?.find(p => p.id === d.id)?.strength ?? 0));
       if (R > 2 && strength > 0 && d.type !== 'oc') {
@@ -138,11 +139,41 @@ export class Overlay {
     }
   }
 
+  discs = new Map(); // planets big enough on screen to show their faces
+
+  /** Once zoomed in far enough, planets stop being dots. */
+  planets(s, at) {
+    const { g } = this, { view } = s; this.discs.clear();
+    for (const p of s.solar) if (p.kind === 'planet' && hasGlobe(p.id)) {
+      if (view.fov > 4) break;
+      const q = at(p.vec(s.ms)), R = q && planetDisc(p.id, s.ms).radius * RAD * view.k, half = R * reach(p.id); if (!q || R < 2.5 || !view.visible(q, half)) continue;
+      const size = [64, 128, 256, 512, 1000].find(n => n >= half * 2 * s.dpr) ?? 1000, key = `${Math.round(s.ms / 12e4)}/${size}`, c = this.faces[p.id] ??= document.createElement('canvas');
+      if (c.key !== key) { c.key = key; paintGlobe(c, size, p, s.ms, s.zenith); }
+      const top = view.project(norm(apply(s.m, p.vec(s.ms)).map((x, i) => x + (i === 2 ? 1e-4 : 0))));
+      g.save(); g.translate(...q); g.fillStyle = '#04070f'; g.globalAlpha = .9; g.beginPath(); g.arc(0, 0, R * 1.02, 0, 7); g.fill(); g.globalAlpha = 1; // covers the dot and its glow
+      if (top) g.rotate(Math.atan2(top[0] - q[0], q[1] - top[1])); g.drawImage(c, -half, -half, half * 2, half * 2); g.restore();
+      this.discs.set(p.id, R); this.hit(p, q, R + 8);
+      if (p.id === 'Jupiter') for (const m of jupiterMoons(s.ms)) {
+        const w = at(norm(p.vec(s.ms).map((x, i) => x + m.v[i] * planetDisc('Jupiter', s.ms).radius * RAD))); if (!view.visible(w)) continue;
+        const off = Math.hypot(w[0] - q[0], w[1] - q[1]); if (off < R && dot(m.v, p.vec(s.ms)) > 0) continue;
+        g.fillStyle = '#fff6e2'; g.beginPath(); g.arc(...w, Math.max(1.8, R * .026), 0, 7); g.fill(); this.label(m.name, w[0] + 8, w[1] + 5, font(14, 500), ICE, .9, 'left');
+      }
+    }
+  }
+  faces = {};
+
+  /** Rings where the bright stars should be, for lining the map up with live video. */
+  pins(s, at) {
+    const { g } = this; g.strokeStyle = PALE; g.lineWidth = 1.3; g.globalAlpha = .8;
+    for (const t of this.cat.stars) { if (t.mag > 2.6) break; const q = at(t.v); if (s.view.visible(q)) { g.beginPath(); g.arc(...q, 9 - t.mag * 1.5, 0, 7); g.stroke(); } }
+    g.globalAlpha = 1;
+  }
+
   sunAndMoon(s, at) {
     const { g } = this, moon = s.solar.find(o => o.id === 'Moon'), sun = s.solar.find(o => o.id === 'Sun');
-    const q = at(moon.vec(s.ms)); this.moonR = clamp(.26 * RAD * s.view.k, 11, 400);
+    const q = at(moon.vec(s.ms)); this.moonR = clamp(.26 * RAD * s.view.k, 11, 6000);
     if (s.view.visible(q, this.moonR)) {
-      const size = Math.min(900, Math.ceil(this.moonR * 2 * s.dpr / 32) * 32), key = `${Math.round(s.ms / 12e5)}/${size}`;
+      const size = [64, 256, 512, 1400].find(n => n >= this.moonR * 2 * s.dpr) ?? 1400, key = `${Math.round(s.ms / 12e5)}/${size}`;
       if (this.moonKey !== key) { this.moonKey = key; paintMoon(this.moonDisc, size, moon, s.ms, s.zenith); }
       // The disc was painted with the zenith up; turn it to match the view.
       const top = s.view.project(norm(apply(s.m, moon.vec(s.ms)).map((x, i) => x + (i === 2 ? .01 : 0))));

@@ -18,6 +18,18 @@ const EXTRA_DSO = [
   { id: 'LMC', name: 'Large Magellanic Cloud', type: 'i', mag: .9, size: 540, ra: 80.89, dec: -69.76 },
   { id: 'SMC', name: 'Small Magellanic Cloud', type: 'i', mag: 2.7, size: 260, ra: 13.19, dec: -72.83 },
   { id: 'NGC 4755', name: 'Jewel Box', type: 'oc', mag: 4.2, size: 10, ra: 193.42, dec: -60.36 },
+  // Favourites of the Hubble and Webb telescopes.
+  { id: 'IC 434', name: 'Horsehead Nebula', type: 'sfr', mag: 6.8, size: 8, ra: 85.245, dec: -2.458 },
+  { id: 'NGC 7293', name: 'Helix Nebula', type: 'pn', mag: 7.6, size: 16, ra: 337.41, dec: -20.837 },
+  { id: 'NGC 6543', name: 'Cat’s Eye Nebula', type: 'pn', mag: 8.1, size: 5, ra: 269.639, dec: 66.633 },
+  { id: 'NGC 3132', name: 'Southern Ring Nebula', type: 'pn', mag: 9.9, size: 1.5, ra: 151.757, dec: -40.436 },
+  { id: 'NGC 3324', name: 'Cosmic Cliffs', type: 'sfr', mag: 6.7, size: 11, ra: 159.2, dec: -58.62 },
+  { id: 'NGC 2070', name: 'Tarantula Nebula', type: 'sfr', mag: 8, size: 30, ra: 84.68, dec: -69.1 },
+  { id: 'NGC 346', name: '', type: 'sfr', mag: 10.3, size: 8, ra: 14.77, dec: -72.17 },
+  { id: 'NGC 4038', name: 'Antennae Galaxies', type: 'i', mag: 10.3, size: 5, ra: 180.47, dec: -18.88 },
+  { id: 'NGC 1300', name: '', type: 's', mag: 10.4, size: 6, ra: 49.92, dec: -19.41 },
+  { id: 'HCG 92', name: 'Stephan’s Quintet', type: 'g', mag: 13.6, size: 4, ra: 339, dec: 33.96 },
+  { id: 'Cartwheel', name: 'Cartwheel Galaxy', type: 'g', mag: 15.2, size: 1.2, ra: 9.42, dec: -33.716 },
   { id: 'IC 2602', name: 'Southern Pleiades', type: 'oc', mag: 1.9, size: 100, ra: 160.73, dec: -64.4 },
 ];
 
@@ -29,12 +41,12 @@ export async function loadCatalog(base = new URL('../data/', import.meta.url), g
     if (!res.ok) throw new Error(`${name} did not load (${res.status})`);
     return res[as]();
   };
-  const [csv, cons, messier, places] = await Promise.all([
-    load('stars.csv', 'text'), load('constellations.json', 'json'), load('deepsky.json', 'json'), load('places.json', 'json')]);
-  return buildCatalog(csv, cons, messier, places);
+  const [csv, cons, messier, places, faint] = await Promise.all([
+    load('stars.csv', 'text'), load('constellations.json', 'json'), load('deepsky.json', 'json'), load('places.json', 'json'), load('faint.csv', 'text')]);
+  return buildCatalog(csv, cons, messier, places, faint);
 }
 
-export function buildCatalog(csv, cons, messier, places) {
+export function buildCatalog(csv, cons, messier, places, faint = '') {
   const conById = new Map();
   for (const c of cons) {
     const v = norm(c.lines.length ? c.lines.flat().map(p => fromRaDec(...p)).reduce((s, p) => s.map((x, i) => x + p[i]), [0, 0, 0]) : fromRaDec(c.ra, c.dec));
@@ -52,6 +64,7 @@ export function buildCatalog(csv, cons, messier, places) {
     kind: 'deep', id: d.id, name: d.name || d.id, type: d.type, ra: d.ra, dec: d.dec, typeText: TYPES[d.type] ?? 'Deep-sky object', mag: d.mag, size: d.size,
     vec: fixed(d.ra, d.dec), fov: Math.min(40, Math.max(12, d.size / 60 * 5)) }));
   return { stars, constellations: [...conById.values()], conById, deep,
+    faint: faint.trim().split('\n').slice(1).map(l => { const [ra, dec, mag, bv] = l.split(','); return { v: fromRaDec(+ra, +dec), mag: +mag, bv: +bv }; }),
     places: places.map(([name, region, lat, lon, tz]) => ({ name, region, lat, lon, tz })) };
 }
 

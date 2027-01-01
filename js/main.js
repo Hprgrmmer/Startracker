@@ -1,6 +1,6 @@
 // Ties the planetarium together: state, camera moves, panels and controls.
 import { RAD, apply, angle, clamp, lerp, ease, fromRaDec, toAzAlt, transpose, timeText, dateText, addDays } from './math.js';
-import { MIN, HOUR, skyMatrix, nightOf, tonightDate, track, events, limitingMagnitude, moonPhase } from './ephemeris.js';
+import { planetDisc, MIN, HOUR, skyMatrix, nightOf, tonightDate, track, events, limitingMagnitude, moonPhase } from './ephemeris.js';
 import { loadCatalog, solarSystem, conAt, starCode } from './objects.js';
 import { planTour, nearest } from './tour.js';
 import { planetText, moonText, phaseName, whereToLook, wind } from './stories.js';
@@ -10,24 +10,24 @@ import { Overlay } from './overlay.js';
 import { Ribbon } from './ribbon.js';
 import { Compass, declination } from './compass.js';
 import { Photos } from './photos.js';
-import { hasEyepiece, paintEyepiece, loadMoonMap } from './eyepiece.js';
+import { hasEyepiece, paintEyepiece, loadMoonMap, loadGlobes, reach } from './eyepiece.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null && k !== false)); return e; };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const SITES = { city: { limit: 3.7, town: 1 }, suburb: { limit: 5, town: .42 }, dark: { limit: 6.4, town: .03 } };
-const LAYERS = ['lines', 'figures', 'names', 'deep', 'ecliptic', 'grid', 'photos', 'red'];
+const LAYERS = ['lines', 'figures', 'names', 'deep', 'ecliptic', 'grid', 'photos', 'clouds', 'red'];
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('startracker')) ?? {}; } catch { return {}; } })();
-const keep = () => { try { localStorage.setItem('startracker', JSON.stringify({ place: state.guessed ? null : state.place, located: state.located, show: state.show, site: state.site })); } catch { /* private mode: nothing is remembered */ } };
+const keep = () => { try { localStorage.setItem('startracker', JSON.stringify({ lens: state.lens, place: state.home ?? (state.guessed ? null : state.place), located: state.located, show: state.show, site: state.site })); } catch { /* private mode: nothing is remembered */ } };
 
 const state = {
-  show: { lines: true, figures: true, names: true, deep: true, ecliptic: false, grid: false, photos: true, red: false, ...saved.show },
+  show: { lines: true, figures: true, names: true, deep: true, ecliptic: false, grid: false, photos: true, clouds: false, red: false, ...saved.show },
   site: SITES[saved.site] ? saved.site : 'dark', place: null, night: null, tour: [], step: -1, target: null, follow: false,
-  ms: Date.now(), live: false, lapse: false, move: null, pointing: false, located: !!saved.located, auto: false, voice: false,
+  ms: Date.now(), live: false, lapse: false, move: null, pointing: false, located: !!saved.located, lens: saved.lens ?? null, home: null, auto: false, voice: false,
 };
 const view = new View(), compass = new Compass();
-const CLOSEST = .2; // degrees across, the deepest zoom
+const CLOSEST = .008; // degrees across, the deepest zoom
 let photos, cat, sky, overlay, ribbon, dirty = true, skyScale = 1;
 const guide = $('guide'), marks = $('marks');
 
@@ -50,6 +50,7 @@ function setNight(place, date, { opening = false } = {}) {
   state.tonight = date === tonightDate(now, place);
   state.from = state.tonight && now > night.dusk && now < night.dawn ? now : 0;
   state.tour = planTour(night, cat, state.solar, { from: state.from });
+  fetchClouds();
   sky?.setPlanets(state.solar.filter(o => o.kind === 'planet'));
   overlay.moonKey = null;
   compass.magnetic = declination(place.lat, place.lon, 1970 + now / (365.25 * 864e5));
@@ -100,6 +101,7 @@ function advance(now) {
 /** Where to point for a target: a little above low ones, so that the sky fills the frame. */
 function aim(target, ms, fov = view.fov) {
   const [az, alt] = toAzAlt(apply(skyMatrix(ms, state.night.obs), target.vec(ms)));
+  if (fov < 8) return { az, alt: clamp(alt, -4, 90) }; // close up, nothing but the target fits
   return { az, alt: clamp(alt < fov * .32 ? lerp(alt, fov * .32, .6) : alt, 4, target.kind === 'shower' ? 72 : 88) };
 }
 function look(target, { ms = state.ms, fov = target.fov ?? view.fov } = {}) {
@@ -115,10 +117,10 @@ function look(target, { ms = state.ms, fov = target.fov ?? view.fov } = {}) {
 function layout(snap) {
   const w = innerWidth, h = innerHeight, narrow = w <= 760, open = !guide.classList.contains('closed');
   const foot = document.querySelector('footer').offsetHeight, top = 60, box = guide.getBoundingClientRect();
-  const left = !narrow && open ? box.width - 90 : 0, low = narrow && open ? h - box.top - 30 : foot;
+  const left = !narrow && open ? box.width - 90 : 0, low = narrow && open ? h - box.top - 30 : foot + (narrow ? 0 : 44); // clear of the zoom steps
   const goal = { cx: left + (w - left) / 2, cy: top + (h - top - low) / 2, span: Math.max(180, Math.min(w - left, h - top - low)) };
   const k = snap || calm.matches ? 1 : .11;
-  for (const n in goal) { const d = goal[n] - view[n]; if (Math.abs(d) > .3) { view[n] += d * k; dirty = true; } }
+  if (!state.watching) for (const n in goal) { const d = goal[n] - view[n]; if (Math.abs(d) > .3) { view[n] += d * k; dirty = true; } }
   const dpr = Math.min(2, devicePixelRatio || 1);
   if (view.w !== w || view.h !== h || state.dpr !== dpr) {
     Object.assign(view, { w, h }); state.dpr = dpr; marks.width = w * dpr; marks.height = h * dpr; sizeSky(); dirty = true;
@@ -134,20 +136,27 @@ function frame(now) {
   const dt = Math.min(100, now - last); last = now;
   layout(); advance(now);
   if (state.lapse) { setTime(state.ms + dt * 840); if (state.ms >= state.night.end) stopLapse(); }
-  if (state.live && Date.now() - state.ms > 1000) setTime(Date.now());
+  if (state.live && Date.now() - state.ms > clamp(view.fov * 200, 30, 1000)) setTime(Date.now());
   if (state.pointing) { view.pose = compass.step(dt); dirty = true; pointStatus(); }
-  else if (state.follow && state.target && !state.move) { const a = aim(state.target, state.ms); if (Math.abs(a.alt - view.alt) + Math.abs(a.az - view.az) > .01) Object.assign(view, a); }
+  else if (state.follow && state.target && !state.move) { const a = aim(state.target, state.ms); if (Math.abs(a.alt - view.alt) + Math.abs(a.az - view.az) > Math.min(.01, view.fov * 5e-4)) Object.assign(view, a); }
   if (!dirty && calm.matches) return;
+  if (state.watching) fitLens();
   dirty = false; view.update();
-  const site = SITES[state.site], sees = { sunAlt: state.sunAlt, moonAlt: state.moonAlt, moonLit: state.moonLit, site: site.limit };
+  // Up close on something with a photograph, the sky is shown dark even by day, or there would be nothing to see.
+  const shot = state.target && !state.watching && state.show.photos && photos.best(state.target.id), close = shot ? clamp(2 - view.fov / (shot.fov * 2.5), 0, 1) : 0;
+  const sunAlt = lerp(state.sunAlt, Math.min(state.sunAlt, -19), close);
+  const site = SITES[state.site], sees = { sunAlt, moonAlt: lerp(state.moonAlt, Math.min(state.moonAlt, 0), close), moonLit: state.moonLit, site: site.limit };
   const limit0 = limitingMagnitude(sees), limit = limitingMagnitude({ ...sees, fov: view.fov * 700 / view.span });
-  const s = { view, pointing: state.pointing, m: state.m, ms: state.ms, dpr: state.skyDpr, seconds: now / 1000 % 3600, twinkle: calm.matches ? 0 : 1, sun: state.sun, moon: state.moon, sunAlt: state.sunAlt,
-    moonLit: state.moonAlt > 0 ? state.moonLit ** 1.5 * clamp(state.moonAlt / 20 + .2, 0, 1) : 0, town: site.town, limit, limit0 };
+  const s = { view, watching: state.watching, clouds: cloudsAt(state.ms), pointing: state.pointing, m: state.m, ms: state.ms, dpr: state.skyDpr, seconds: now / 1000 % 3600, twinkle: calm.matches ? 0 : 1, sun: state.sun, moon: state.moon, sunAlt,
+    moonLit: close < 1 && state.moonAlt > 0 ? state.moonLit ** 1.5 * clamp(state.moonAlt / 20 + .2, 0, 1) : 0, town: site.town, limit, limit0 };
   const mid = apply(transpose(state.m), view.f);
-  s.photos = state.show.photos ? photos.visible(mid, view.fov) : [];
-  if (state.show.photos && !state.move && limit0 > 3 && view.alt > 0) photos.settle(mid, view.fov);
-  credit(s.photos.some(p => p.strength > .5) && limit0 > 3);
-  sky?.draw(s);
+  s.photos = state.show.photos && !state.watching ? photos.visible(mid, view.fov) : [];
+  if (state.show.photos && !state.watching && !state.move && limit0 > 3 && view.alt > 0) photos.settle(mid, view.fov);
+  credit(limit0 > 3 && !state.watching ? s.photos.filter(p => p.strength > .5) : []);
+  if (!state.watching) sky?.draw(s);
+  // Inside claude.ai only the photographs that ship with the page are there, so say why the rest stays black.
+  if (hosted && !state.toldBlank && state.show.photos && view.fov < .6 && !state.move && !s.photos.some(p => p.strength > .3) && !['moon', 'sun', 'planet'].includes(state.target?.kind)) { state.toldBlank = true; hint('There’s no photograph of this spot here. Pick an object in Find to see one up close.', 7000); }
+  lenses();
   overlay.draw(state.scene = { ...s, dpr: state.dpr, show: state.show, solar: state.solar, target: state.target, zenith: state.zenith, keepOut: state.keepOut });
   $('dome').setAttribute('aria-pressed', view.fov > 150);
   // Lower the sky resolution if the graphics chip can't keep up.
@@ -184,7 +193,7 @@ function showIntro() {
   state.step = -1; state.target = null; state.follow = false;
   const title = el('h2', { tabIndex: -1, textContent: tonight ? `Tonight over ${place.name}` : `${dateText(night.start, place.tz, { day: 'numeric', month: 'long' })} over ${place.name}` });
   const list = tour.length && el('ol', {}, ...tour.map((s, i) => el('li', {}, el('button', { onclick: () => goStep(i) }, el('span', { textContent: time(s.at) }), el('span', { textContent: s.title })))));
-  panel('intro', title, el('p', { textContent: introText() }), state.guessed && el('p', { className: 'step' }, `${place.name} is a guess from your time zone. `, canLocate ? button('Use my location', locate, 'text') : button('Choose your place', () => $('place-button').click(), 'text')), list,
+  panel('intro', title, el('p', { textContent: introText() }), state.guessed && !state.watching && el('p', { className: 'step' }, `${place.name} is a guess from your time zone. `, canLocate ? button('Use my location', locate, 'text') : button('Choose your place', () => $('place-button').click(), 'text')), list,
     el('div', { className: 'row nav' }, tour.length ? button('Start the tour', () => goStep(0), 'main') : button('Choose another night', () => open('date'), 'main'), button('Look around', closePanel)));
   ribbon.set({ curve: null, current: null });
 }
@@ -203,16 +212,35 @@ function picture(target, ms) {
 
 /** Swings in until the photograph of `target` fills the view, and back out again. */
 function telescope(target, wide = target.fov ?? 40) {
-  const photo = photos.get(target.id); if (!photo) return null;
-  const b = button('Look through a telescope', () => {
-    const close = view.fov > photo.fov * 2; if (!state.show.photos) $('show-photos').click();
-    b.textContent = close ? 'Zoom back out' : 'Look through a telescope';
-    state.target = target; state.follow = true; glide({ ...aim(target, state.ms, close ? photo.fov : wide), fov: close ? photo.fov : wide }, 2600);
+  const photo = photos.best(target.id), near = photo?.fov ?? (target.kind === 'planet' ? planetDisc(target.id, state.ms).radius * 2 * reach(target.id) * 1.5 : target.kind === 'moon' ? .75 : 0); if (!near) return null;
+  const label = photo?.by ? `See it as ${photo.by === 'Webb' ? 'the Webb telescope' : 'Hubble'} did` : 'Look through a telescope';
+  const b = button(label, () => {
+    const close = view.fov > near * 2; if (photo && !state.show.photos) $('show-photos').click();
+    b.textContent = close ? 'Zoom back out' : label;
+    const at = close && photo ? { ...target, vec: () => photo.frame[2] } : target; // the picture's middle, which can be a little off the object's
+    state.target = at; state.follow = true; glide({ ...aim(at, state.ms, close ? near : wide), fov: close ? near : wide }, 3200);
   }, 'line scope');
   return b;
 }
 let credited;
-function credit(on) { if (on !== credited) $('credit').hidden = !(credited = on); }
+function credit(shown) {
+  const by = [...new Set(shown.map(p => p.by))].filter(Boolean), old = shown.some(p => !p.by && !p.source.sharp), sharp = shown.some(p => p.source.sharp);
+  const text = [by.length && `${by.join(' and ')} (NASA, ESA, ${by.includes('Webb') ? 'CSA, ' : ''}STScI)`, old && 'Digitized Sky Survey, STScI/NASA, coloured by CDS', sharp && 'Pan-STARRS, PS1 Science Consortium, via CDS'].filter(Boolean).join('; ');
+  if (text === credited) return; credited = text; $('credit').textContent = text && `Photograph: ${text}`; $('credit').hidden = !text;
+}
+
+// Familiar instruments as zoom steps, by how many degrees of sky they take in.
+const LENSES = [['Eye', 60], ['Binoculars', 6.5], ['Telescope', 1], ['Big telescope', .25], ['Space telescope', .05]];
+function bindLenses() {
+  $('lens').append(...LENSES.map(([name, fov]) => button(name, () => glide({ ...(state.target && state.follow ? aim(state.target, state.ms, fov) : {}), fov }, 1800), 'quiet')), el('output'));
+}
+const across = f => f >= 10 ? `${Math.round(f)}°` : f >= 1 ? `${f.toFixed(1)}°` : f * 60 >= 1 ? `${(f * 60).toFixed(f * 60 < 10 ? 1 : 0)}′` : `${Math.round(f * 3600)}″`;
+let lensed;
+function lenses() {
+  const key = across(view.fov); $('lens').style.left = `${Math.round(view.cx)}px`; if (key === lensed) return; lensed = key;
+  const near = LENSES.reduce((b, l, i) => Math.abs(Math.log(l[1] / view.fov)) < Math.abs(Math.log(LENSES[b][1] / view.fov)) ? i : b, 0);
+  [...$('lens').children].forEach((b, i) => b.matches('button') ? b.setAttribute('aria-pressed', i === near && view.fov < 120) : (b.textContent = `${key} across`));
+}
 
 const checkbox = (id, label, on, change) => el('label', {}, el('input', { type: 'checkbox', id, checked: on, onchange: e => change(e.target.checked) }), label);
 
@@ -273,13 +301,15 @@ function kindText(t) {
   if (t.kind === 'moon') return `Earth’s Moon, ${phaseName(moonPhase(state.ms))}`;
   const c = t.kind === 'planet' && conAt(cat, t.vec(state.ms)); return KIND[t.kind] + (c ? `, currently in ${c.name}` : '');
 }
-const brightness = m => `${m < 0 ? '−' : ''}${Math.abs(m).toFixed(1)}, ${m < -1.5 ? 'brighter than any star' : m < 1.5 ? 'very bright' : m < 3.5 ? 'easy to see' : m < 5 ? 'needs a suburban or darker sky' : m < 6.4 ? 'needs a dark sky' : 'needs binoculars'}`;
+const brightness = m => `${m < 0 ? '−' : ''}${Math.abs(m).toFixed(1)}, ${m < -1.5 ? 'brighter than any star' : m < 1.5 ? 'very bright' : m < 3.5 ? 'easy to see' : m < 5 ? 'needs a suburban or darker sky' : m < 6.4 ? 'needs a dark sky' : m < 9.5 ? 'needs binoculars' : 'needs a telescope'}`;
 
 /** Details of anything picked in the sky or found by search. */
 function showObject(t, { move = true } = {}) {
   stopAuto(); if (state.step >= 0) state.paused = state.step;
   state.step = -1;
   const tr = track(state.night, t), e = events(tr), up = e.top.alt > 1;
+  // Stars and faint things count as highest during the hours they can be seen, if they're up then at all.
+  if (!['sun', 'moon', 'planet'].includes(t.kind)) { const dark = tr.filter(p => p.t > state.night.dusk && p.t < state.night.dawn).reduce((a, p) => p.alt > a.alt ? p : a, { alt: -90 }); if (dark.alt > 8) e.top = dark; else if (up) e.day = true; }
   const story = t.kind === 'planet' ? planetText(t, state.ms, { tz: state.place.tz, evening: state.ms < (state.night.dusk + state.night.dawn) / 2, conName: conAt(cat, t.vec(state.ms))?.name }).text
     : t.kind === 'moon' ? moonText(t, state.ms, { tz: state.place.tz }).text : null;
   // Something below the horizon is shown at its highest instead, if it gets up at all.
@@ -291,7 +321,8 @@ function showObject(t, { move = true } = {}) {
   const mag = t.kind === 'planet' || t.kind === 'moon' ? t.light(state.ms).mag : t.kind === 'sun' ? undefined : t.mag;
   const facts = [[ 'Brightness', mag !== undefined && brightness(mag)], ['Rises', e.rise && time(e.rise)], ['Highest', up && `${time(e.top.t)}, ${Math.round(e.top.alt)}° up in the ${wind(e.top.az)}`], ['Sets', e.set && time(e.set)]].filter(f => f[1]);
   if (up && !e.rise && !e.set) facts.push(['Visible', 'above the horizon all night']);
-  const back = state.paused ?? null, low = ms === state.ms && altNow < 8 && e.top.alt > 8 && t.kind !== 'sun';
+  if (e.day) facts.push(['Tonight', 'not up while it’s dark']);
+  const back = state.paused ?? null, low = !e.day && ms === state.ms && altNow < 8 && e.top.alt > 8 && t.kind !== 'sun';
   panel('object', el('p', { className: 'step', textContent: kindText(t) }), el('h2', { tabIndex: -1, textContent: t.name || starCode(t) }), picture(t, ms),
     story && el('p', { textContent: story }), where, up && telescope(t), el('dl', {}, ...facts.flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })])),
     el('div', { className: 'row nav' }, low && button(`See it at ${time(e.top.t)}`, () => { showObject(t, { move: false }); look(t, { ms: e.top.t }); point(e.top.t); }, 'main'),
@@ -306,6 +337,8 @@ function showObject(t, { move = true } = {}) {
 let hintTimer;
 function hint(text, ms = 5000) { clearTimeout(hintTimer); $('hint').textContent = text ?? ''; $('hint').hidden = !text; if (text && ms) hintTimer = setTimeout(() => hint(), ms); }
 
+const hosted = window.top !== window; // inside claude.ai, which blocks other sites and the location
+
 // Embedded pages aren't given the location, so this is offered only where it can work.
 const canLocate = window.top === window && !!navigator.geolocation && isSecureContext;
 
@@ -319,18 +352,75 @@ function locate({ quiet = false } = {}) {
     const fresh = !state.located; state.located = true; state.guessed = false;
     if (!fresh && moved < .1) return keep(); // within about ten kilometres the sky is the same
     const place = { name: near.name, lat: +c.latitude.toFixed(2), lon: +c.longitude.toFixed(2), tz: near.tz };
-    setNight(place, state.tonight ? tonightDate(Date.now(), place) : state.date);
+    setNight(place, state.tonight ? tonightDate(Date.now(), place) : state.date); hint(`Now showing the sky from where you are, near ${near.name}.`, 5000);
   }, e => { if (quiet !== true) hint(e.code === 1 ? 'Location is blocked for this page. Tap the place name to type a city.' : 'Your device couldn’t find its location. Tap the place name to type a city.', 7000); }, { timeout: 12000, maximumAge: 6e5 });
 }
-/** Once allowed, keep up with the device: on every visit and whenever the page comes back into view. */
+/** Keeps up with the device: asks on the first visit, then checks on every visit, when the page comes back into view, and every quarter hour. */
 async function relocate() {
-  if (!canLocate || Date.now() - (state.fixed ?? 0) < 15 * MIN) return;
+  if (!canLocate || state.watching || Date.now() - (state.fixed ?? 0) < 15 * MIN) return;
   const allowed = await navigator.permissions?.query({ name: 'geolocation' }).then(p => p.state, () => null) ?? 'unknown';
-  if (allowed !== 'denied' && (state.located || state.guessed && allowed === 'granted')) locate({ quiet: true });
+  if (allowed !== 'denied' && (state.located || state.guessed)) locate({ quiet: true });
 }
 
-const hosted = window.top !== window; // inside claude.ai, which asks for motion access itself
 const gate = hosted && window.claude?.use ? window.claude.use('permissions').catch(() => null) : Promise.resolve(null);
+
+// ---------- Live: clouds over you, and the video from Maunakea ----------
+
+let weather = null; // { key, at, hours: Map(unix hour -> [low, mid, high] as 0 to 1) }
+/** Cloud cover by the hour around now. Only a rough position is sent, to a tenth of a degree. */
+async function fetchClouds() {
+  const { lat, lon } = state.place, key = `${lat.toFixed(1)},${lon.toFixed(1)}`;
+  if (!state.show.clouds || hosted || weather?.key === key && Date.now() - weather.at < 30 * MIN) return;
+  weather = { key, at: Date.now(), hours: new Map() };
+  const mine = weather, q = new URLSearchParams({ latitude: lat.toFixed(1), longitude: lon.toFixed(1), hourly: 'cloud_cover_low,cloud_cover_mid,cloud_cover_high', past_days: 1, forecast_days: 2, timeformat: 'unixtime', timezone: 'GMT' });
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`), d = await r.json(); if (!r.ok) throw new Error(d.reason ?? r.status);
+    d.hourly.time.forEach((t, i) => mine.hours.set(t / 3600, ['low', 'mid', 'high'].map(l => (d.hourly[`cloud_cover_${l}`][i] ?? 0) / 100)));
+    if (mine === weather) { dirty = true; cloudNote(); }
+  } catch (e) { console.warn(e.message); if (mine === weather) { mine.at = Date.now() - 20 * MIN; hint('The cloud report didn’t load. It will try again in a few minutes.', 6000); } }
+}
+function cloudsAt(ms) {
+  if (!state.show.clouds || state.watching || !weather) return null;
+  const h = ms / HOUR, a = weather.hours.get(Math.floor(h)), b = weather.hours.get(Math.floor(h) + 1), k = h % 1;
+  return a && b ? a.map((v, i) => lerp(v, b[i], k)) : null;
+}
+const total = c => 1 - c.reduce((p, v, i) => p * (1 - v * (i === 2 ? .5 : 1)), 1); // high cloud is thin
+function cloudNote() {
+  const now = cloudsAt(Date.now()); if (!now) return;
+  const { night } = state; let best = null;
+  for (let t = Math.max(Date.now(), night.darkStart); t < night.darkEnd; t += HOUR) { const c = cloudsAt(t); if (c && (!best || total(c) < best.v - .05)) best = { t, v: total(c) }; }
+  const say = v => v < .2 ? 'clear' : v < .5 ? 'partly cloudy' : v < .85 ? 'mostly cloudy' : 'overcast';
+  hint(`It’s ${say(total(now))} over ${state.place.name} now.${best && state.tonight ? ` Tonight’s clearest spell looks to be around ${time(best.t)}, ${say(best.v)}.` : ''} Weather data by Open-Meteo.com`, 9000);
+}
+
+const PEAK = { name: 'Maunakea', lat: 19.825, lon: -155.469, tz: 'Pacific/Honolulu' }, STARCAM = 'Q3UhCgsWDw8', LOCKED = ['footer', '#place-button', '#date-button']; // place and time follow the camera
+/** The west-facing StarCam's live video, with the map drawn over it in the same kind of projection. */
+function watch() {
+  if (state.watching) return;
+  stopPointing(); stopLapse(); state.home = state.guessed ? null : state.place; const before = { place: state.place, guessed: state.guessed, date: state.date };
+  const now = Date.now(); state.watching = before; setNight(PEAK, tonightDate(now, PEAK)); closePanel(); state.move = null;
+  const frame = el('iframe', { title: 'Live video of the western sky from Maunakea', allow: 'autoplay; encrypted-media', referrerPolicy: 'strict-origin-when-cross-origin', src: `https://www.youtube-nocookie.com/embed/${STARCAM}?autoplay=1&mute=1&controls=0&playsinline=1&rel=0` });
+  $('video').replaceChildren(frame); $('video').hidden = false; $('sky').hidden = true; for (const q of LOCKED) document.querySelector(q).inert = true; document.body.classList.add('watching');
+  view.flat = true; state.lens = { az: 270, alt: 22, wide: 1.9, ...state.lens }; Object.assign(view, { az: state.lens.az, alt: state.lens.alt }); fitLens(true);
+  setTime(now); state.live = now > state.night.start && now < state.night.end;
+  panel('closed live', el('p', {}, state.live && state.sunAlt < -8 ? 'Drag and scroll until the rings sit on the bright stars. Your alignment is kept for next time.' : `It’s ${timeText(now, PEAK.tz)} on Maunakea and too bright for stars. Come back after ${time(state.night.darkStart)} there, which is ${timeText(state.night.darkStart, before.place.tz)} for you.`),
+    el('div', { className: 'row nav' }, button('Back to my sky', unwatch, 'main'), button('Start alignment over', () => { state.lens = null; Object.assign(view, { az: 270, alt: 22 }); state.lens = { az: 270, alt: 22, wide: 1.9 }; fitLens(true); dirty = true; }),
+      el('a', { className: 'line', href: `https://www.youtube.com/watch?v=${STARCAM}`, target: '_blank', rel: 'noopener', textContent: 'Open on YouTube' })));
+  $('now').hidden = true; hint();
+}
+/** Ties the map's scale to the video's width, so that resizing the window keeps them lined up. `wide` is the video's width over its focal length. */
+function fitLens(load) {
+  const w = $('video').firstChild?.offsetWidth || view.w, box = $('video').getBoundingClientRect(); view.cx = box.left + box.width / 2; view.cy = box.top + box.height / 2;
+  const scale = view.span / (4 * w); // view.k = span / (4 tan(fov / 4)), and the video's own scale is w / wide
+  if (load || fitLens.w !== w || fitLens.span !== view.span) view.fov = 4 * Math.atan(scale * state.lens.wide) / RAD;
+  else { const wide = Math.tan(view.fov * RAD / 4) / scale; if (wide !== state.lens.wide || view.az !== state.lens.az || view.alt !== state.lens.alt) { state.lens = { az: view.az, alt: view.alt, wide }; clearTimeout(fitLens.timer); fitLens.timer = setTimeout(keep, 500); } }
+  fitLens.w = w; fitLens.span = view.span;
+}
+function unwatch() {
+  const { place, guessed, date } = state.watching; keep(); state.watching = null; state.home = null; state.guessed = guessed;
+  view.flat = false; $('video').replaceChildren(); $('video').hidden = true; $('sky').hidden = false; for (const q of LOCKED) document.querySelector(q).inert = false; document.body.classList.remove('watching');
+  setNight(place, date);
+}
 
 async function startPointing() {
   if (state.pointing) return stopPointing();
@@ -394,7 +484,7 @@ function bindSky() {
   });
   const lift = e => {
     if (!fingers.delete(e.pointerId)) return; pinch = 0; if (fingers.size) return; marks.classList.remove('moving');
-    if (e.type === 'pointerup' && moved < 5 && state.scene) {
+    if (e.type === 'pointerup' && moved < 5 && state.scene && !state.watching) {
       const t = overlay.pick(e.clientX, e.clientY, state.scene, local => conAt(cat, apply(transpose(state.m), local)));
       if (t) showObject(t, { move: false });
     }
@@ -443,14 +533,15 @@ function bindDialogs() {
   if (canLocate) { $('locate').hidden = false; $('locate').onclick = () => { $('place-dialog').close(); locate(); }; }
 
   // The cameras stand side by side on Maunakea, one looking east and one west.
-  const peak = { name: 'Maunakea', lat: 19.82, lon: -155.47, tz: 'Pacific/Honolulu' };
+  $('live-watch').hidden = hosted; $('live-watch').onclick = () => { $('live-dialog').close(); watch(); };
+  $('clouds-row').hidden = hosted;
   const liveNote = () => {
-    const now = Date.now(), tonight = tonightDate(now, peak), n = nightOf(tonight, peak), at = t => timeText(t, peak.tz), dark = now > n.darkStart && now < n.darkEnd;
+    const now = Date.now(), tonight = tonightDate(now, PEAK), n = nightOf(tonight, PEAK), at = t => timeText(t, PEAK.tz), dark = now > n.darkStart && now < n.darkEnd;
     $('live-note').textContent = `It’s ${at(now)} there. ${dark ? `The sky is dark until ${at(n.darkEnd)}, so you should see stars if it’s clear.` : now < n.darkStart ? `Stars come out around ${at(n.darkStart)}, ${inHours(n.darkStart - now)} from now.` : 'Dawn is breaking.'}`;
   };
   const inHours = ms => { const h = Math.round(ms / HOUR); return h < 1 ? 'less than an hour' : h === 1 ? 'about an hour' : `about ${h} hours`; };
   for (const [id, az] of [['live-east', 90], ['live-west', 270]]) $(id).onclick = () => {
-    $('live-dialog').close(); state.guessed = state.located = false; setNight(peak, tonightDate(Date.now(), peak)); closePanel();
+    $('live-dialog').close(); state.guessed = state.located = false; setNight(PEAK, tonightDate(Date.now(), PEAK)); closePanel();
     const now = Date.now(), ms = clamp(now, state.night.darkStart, state.night.darkEnd); glide({ az, alt: 24, fov: 75, ms }, 2200);
     if (ms === now) setTimeout(() => { if (!state.move) state.live = true; }, 2300); else hint(`It isn’t dark on Maunakea yet, so this is the sky at ${time(ms)} there.`, 7000);
   };
@@ -464,7 +555,8 @@ function bindDialogs() {
   const status = t => { const tr = track(state.night, t), a = nearest(tr, state.ms).alt, e = events(tr); return a > 0 ? `up in the ${wind(nearest(tr, state.ms).az)}` : e.rise && e.rise > state.ms ? `rises ${time(e.rise)}` : e.top.alt > 0 ? 'has set' : 'not up tonight'; };
   const listObjects = () => {
     const q = fold($('search-input').value);
-    const found = q ? match(all(), q, t => [t.name, t.id, t.english ?? '', t.desig ? starCode(t) : ''], 9) : state.solar.filter(o => o.id !== 'Sun');
+    const upNow = t => nearest(track(state.night, t), state.ms).alt > 5;
+    const found = q ? match(all(), q, t => [t.name, t.id, t.english ?? '', t.desig ? starCode(t) : ''], 9) : [...state.solar.filter(o => o.id !== 'Sun'), ...cat.deep.filter(d => photos.best(d.id)?.by && upNow(d))];
     results($('search-list'), found.map(t => [t.name || starCode(t), status(t), () => { $('search-dialog').close(); showObject(t); }]), 'Nothing by that name. Try a planet, a constellation, a bright star or a Messier number.');
   };
   $('search-input').oninput = listObjects;
@@ -472,7 +564,7 @@ function bindDialogs() {
   for (const n of ['place', 'search']) $(n + '-list').onkeydown = e => { const d = { ArrowDown: 'nextElementSibling', ArrowUp: 'previousElementSibling' }[e.key]; if (d) { e.preventDefault(); (e.target.closest('li')[d]?.querySelector('button') ?? (e.key === 'ArrowUp' ? $(n + '-input') : e.target)).focus(); } };
 
   const red = () => { $('red').hidden = !state.show.red; document.body.classList.toggle('red', state.show.red); };
-  for (const n of LAYERS) { const c = $('show-' + n); c.checked = state.show[n]; c.onchange = () => { state.show[n] = c.checked; red(); keep(); dirty = true; }; }
+  for (const n of LAYERS) { const c = $('show-' + n); c.checked = state.show[n]; c.onchange = () => { state.show[n] = c.checked; red(); keep(); dirty = true; if (n === 'clouds' && c.checked) { weather = null; fetchClouds(); } }; }
   for (const n in SITES) { const c = $('site-' + n); c.checked = state.site === n; c.onchange = () => { state.site = n; keep(); dirty = true; if (state.step >= 0) goStep(state.step); }; }
   red();
 }
@@ -491,7 +583,7 @@ function bindTools() {
   $('now').onclick = () => { stopLapse(); glide({ ms: Date.now() }, 1200); state.live = false; setTimeout(() => { state.live = true; setTime(Date.now()); }, calm.matches ? 0 : 1250); };
   addEventListener('keydown', e => {
     if (e.target.matches('input') || document.querySelector('dialog[open]')) return;
-    if (e.key === '/') { e.preventDefault(); $('search-button').click(); }
+    if (e.key === '/' && !state.watching) { e.preventDefault(); $('search-button').click(); }
     if (e.key === 'Escape' && !guide.classList.contains('closed')) closePanel();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) return stopAuto(); if (state.step >= 0) queueNext(); relocate(); });
@@ -501,18 +593,20 @@ function bindTools() {
 async function start() {
   const shelf = new URL('../photos/', import.meta.url);
   try {
-    let list; [cat, list] = await Promise.all([loadCatalog(), fetch(new URL('photos.json', shelf)).then(r => r.ok ? r.json() : []).catch(() => [])]);
-    photos = new Photos(list, shelf, { online: !hosted }); // inside claude.ai nothing can be fetched from other sites
+    const listed = name => fetch(new URL(name, shelf)).then(r => r.ok ? r.json() : []).catch(() => []);
+    let wide, close; [cat, wide, close] = await Promise.all([loadCatalog(), listed('photos.json'), listed('closeups.json')]);
+    photos = new Photos([...wide, ...close], shelf, { online: !hosted }); photos.glare = cat.stars.filter(s => s.mag < 6).map(s => s.v); // inside claude.ai nothing can be fetched from other sites
   } catch (e) {
     console.error(e); return panel('stop', el('h2', { textContent: 'The star catalogue didn’t load' }), el('p', { textContent: 'Check your connection, then try again.' }), button('Try again', () => location.reload(), 'main'));
   }
   overlay = new Overlay(marks, cat);
   photos.onchange = () => { dirty = true; };
+  loadGlobes(shelf, () => { dirty = true; guide.querySelector('figure canvas')?.repaint?.(state.ms); });
   loadMoonMap(new URL('moon.jpg', shelf)).then(() => { overlay.moonKey = null; dirty = true; guide.querySelector('figure canvas')?.repaint(state.ms); }, e => console.warn(e.message));
   ribbon = new Ribbon($('ribbon'), scrub);
-  try { sky = new Sky($('sky'), cat.stars, 5, new URL('../data/milkyway.webp', import.meta.url).href); sky.onchange = () => { dirty = true; }; }
+  try { sky = new Sky($('sky'), cat.stars, cat.faint, 5, new URL('../data/milkyway.webp', import.meta.url).href); sky.onchange = () => { dirty = true; }; }
   catch (e) { console.error(e); return panel('stop', el('h2', { textContent: 'This browser can’t draw the sky' }), el('p', { textContent: 'The planetarium needs WebGL 2. Turn on hardware acceleration in your browser settings, or open this page in an up-to-date browser.' })); }
-  bindSky(); bindDialogs(); bindTools();
+  bindSky(); bindDialogs(); bindTools(); bindLenses(); setInterval(() => { relocate(); fetchClouds(); }, 5 * MIN);
   const place = saved.place?.tz ? saved.place : (state.guessed = true, guessPlace());
   setNight(place, tonightDate(Date.now(), place), { opening: true });
   relocate();

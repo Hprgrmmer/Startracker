@@ -1,5 +1,5 @@
 // WebGL renderer: air, Milky Way, stars and ground.
-import { clamp, transpose, mul, table } from './math.js';
+import { apply, clamp, transpose, mul, table } from './math.js';
 
 const GALACTIC = [[-.0548755604, -.8734370902, -.4838350155], [.4941094279, -.4448296300, .7469822445], [-.8676661490, -.1980763734, .4559837762]];
 
@@ -86,13 +86,29 @@ void main(){ float r = length(gl_PointCoord - .5) * 2.;
   o = vec4((mix(vC, vec3(1), core * .18) * core + vC * glow * (1. - core)) * vA, 1.); }`;
 
 const PHOTO = COMMON + `
-uniform mat3 uP; uniform float uW, uGain; uniform sampler2D uTex; out vec4 o;
+uniform vec3 uA, uB, uD; uniform float uW, uGain, uOver; uniform sampler2D uTex; out vec4 o;
 void main(){
-  vec3 q = uP * dirAt(gl_FragCoord.xy); if (q.z <= 0.) discard;
-  vec2 p = -q.xy / q.z / uW; float r = length(p) * 2.; if (r > 1.) discard;
-  vec3 c = texture(uTex, p + .5).rgb;
+  // View axes arrive already in the photograph's frame, which keeps full precision at the deepest zoom.
+  vec2 s = (gl_FragCoord.xy - uC) / uK; float w = dot(s, s), h = 4. / (4. + w);
+  vec3 q = (4. - w) / (4. + w) * uA + h * (s.x * uB + s.y * uD); if (q.z <= 0.) discard;
+  vec2 p = -q.xy / q.z / uW; float r = length(p) * 2.; if (uOver > .5 ? max(abs(p.x), abs(p.y)) > .5 : r > 1.) discard;
+  vec4 t = texture(uTex, p + .5); vec3 c = t.rgb;
+  if (uOver > .5) { float a = t.a * uGain; o = vec4(c * a, a); return; } // close-ups carry their own soft edge
   c = max(c - .07, 0.) * 1.12 * uGain * (1. - smoothstep(.62, 1., r)); // take off the plate's own sky glow, and feather into ours
-  o = vec4(c, 1.);
+  o = vec4(c, max(c.r, max(c.g, c.b)));
+}`;
+const CLOUD = COMMON + `
+uniform vec3 uCover, uGlow; uniform vec2 uWind; out vec4 o;
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= .5; } return s; }
+void main(){
+  vec3 v = dirAt(gl_FragCoord.xy); if (v.z < .0) discard;
+  float clear = 1.; vec2 flat_ = v.xy / (v.z + .07);
+  for (int i = 0; i < 3; i++) { // low, middle, high
+    float cover = i == 0 ? uCover.x : i == 1 ? uCover.y : uCover.z; if (cover < .02) continue;
+    float f = float(i), n = fbm(flat_ * (1.5 + f * .9) + uWind * (1. - f * .25) + f * 17.) / .97, edge = mix(.72, .12, cover);
+    clear *= 1. - smoothstep(edge, edge + .22 + f * .12, n) * (i == 2 ? .5 : .93);
+  }
+  float a = (1. - clear) * smoothstep(0., .06, v.z); o = vec4(uGlow * (.75 + .5 * clear) * a, a);
 }`;
 const GROUND = COMMON + `
 uniform vec3 uHor; out vec4 o;
@@ -118,11 +134,12 @@ export function bvColor(bv) {
 }
 
 export class Sky {
-  constructor(canvas, stars, planetSlots, textureUrl) {
+  constructor(canvas, named, faint, planetSlots, textureUrl) {
+    const stars = [...named, ...faint];
     const gl = this.gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('webgl');
     this.canvas = canvas; this.planets = []; this.count = stars.length;
-    this.air = program(gl, QUAD, AIR); this.star = program(gl, STAR_V, STAR_F); this.ground = program(gl, QUAD, GROUND); this.photo = program(gl, QUAD, PHOTO); this.textures = new Map();
+    this.air = program(gl, QUAD, AIR); this.star = program(gl, STAR_V, STAR_F); this.ground = program(gl, QUAD, GROUND); this.photo = program(gl, QUAD, PHOTO); this.cloud = program(gl, QUAD, CLOUD); this.textures = new Map();
 
     this.quad = gl.createVertexArray(); gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -178,11 +195,12 @@ export class Sky {
       uGal: mul(GALACTIC, transpose(s.m)), uMilky: clamp((s.limit0 - 4.3) / 2, 0, 1) * .42, uTex: 0 });
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
-    const night = clamp((s.limit0 - 2) / 2.5, 0, 1), turn = transpose(s.m);
+    gl.enable(gl.BLEND);
+    const night = clamp((s.limit0 - 2) / 2.5, 0, 1), axes = [view.f, view.r, view.u].map(v => apply(transpose(s.m), v));
     for (const p of s.photos ?? []) {
       if (p.strength * night < .01) continue; this.texture(p.source);
-      this.photo.use({ ...base, uP: mul(p.frame, turn), uW: 2 * Math.tan(p.fov * Math.PI / 360), uGain: p.strength * night, uTex: 0 });
+      gl.blendFunc(gl.ONE, p.by ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE_MINUS_SRC_COLOR); const [uA, uB, uD] = axes.map(v => apply(p.frame, v));
+      this.photo.use({ ...base, uA, uB, uD, uOver: p.by ? 1 : 0, uW: 2 * Math.tan(p.fov * Math.PI / 360), uGain: p.strength * night, uTex: 0 });
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
@@ -198,6 +216,11 @@ export class Sky {
     gl.drawArrays(gl.POINTS, 0, this.count + this.planets.length);
 
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(this.quad);
+    if (s.clouds) {
+      const lit = .085 + s.moonLit * .13 + s.town * .08; // lit by twilight, the Moon and the town below
+      this.cloud.use({ ...base, uCover: s.clouds, uWind: [s.ms / 1e6 % 500, s.ms / 2.6e6 % 500], uGlow: rgb.slice(3).map((c, i) => c * .62 + lit * [1, .95, .9][i]) });
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
     this.ground.use(base);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

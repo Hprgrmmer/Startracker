@@ -1,6 +1,6 @@
 // Draws the Moon and planets as a small telescope shows them, oriented as they stand in the sky.
 import { RAD, cross, dot, norm, clamp } from './math.js';
-import { pole, libration, sunFrom, jupiterMoons, illumination } from './ephemeris.js';
+import { planetDisc, pole, libration, sunFrom, jupiterMoons, illumination } from './ephemeris.js';
 
 // Lunar seas: latitude, longitude (east positive), half-height, half-width, darkness.
 const SEAS = [[33, -16, 17, 19, 1], [28, 17.5, 10, 11, 1], [8.5, 31, 11, 14, 1], [17, 59, 6.5, 8.5, 1], [-7.8, 51, 13, 10, .8], [-15, 35, 6, 6, .8],
@@ -79,7 +79,51 @@ export function paintMoon(canvas, size, target, ms, zenith) {
   g.putImageData(img, 0, 0);
 }
 
-export const hasEyepiece = t => ['Moon', 'Venus', 'Mercury', 'Jupiter', 'Saturn'].includes(t?.id);
+const SQUASH = { Jupiter: .935, Saturn: .902 }, maps = {};
+/** Half the width of a planet's picture, in planet radii: room for Saturn's rings. */
+export const reach = id => id === 'Saturn' ? 2.36 : 1.03;
+const pixels = async url => {
+  const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  const img = await createImageBitmap(await r.blob()), c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), g = c.getContext('2d');
+  g.drawImage(img, 0, 0); return { w: c.width, h: c.height, d: g.getImageData(0, 0, c.width, c.height).data };
+};
+/** Loads the surface maps, telling `done` as each arrives. */
+export function loadGlobes(base, done) {
+  for (const id of ['Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn']) pixels(new URL(`globe-${id.toLowerCase()}.jpg`, base)).then(async m => {
+    if (id === 'Saturn') m.ring = await pixels(new URL('saturn-ring.png', base));
+    maps[id] = m; done(id);
+  }).catch(e => console.warn('Planet map not loaded.', e.message));
+}
+export const hasGlobe = id => !!maps[id];
+
+/** A planet as it faces us now: surface map turned to the right hour, lit from the Sun's side, rings in front and behind. */
+export function paintGlobe(canvas, size, target, ms, zenith) {
+  const map = maps[target.id], { N, X, Y } = planetDisc(target.id, ms), f = target.vec(ms), [r, u] = plane(f, zenith), e = f.map(x => -x), sun = sunFrom(target.id, ms);
+  canvas.width = canvas.height = size; const g = canvas.getContext('2d'), img = g.createImageData(size, size), out = img.data;
+  const R = size / 2 / reach(target.id), q = 1 / (SQUASH[target.id] ?? 1) - 1, puff = v => { const k = dot(v, N) * q; return [v[0] + k * N[0], v[1] + k * N[1], v[2] + k * N[2]]; };
+  const E = puff(e), ee = dot(E, E), eN = dot(e, N), ring = map.ring;
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = (i + .5 - size / 2) / R, y = (size / 2 - j - .5) / R, at = (j * size + i) * 4, p = [x * r[0] + y * u[0], x * r[1] + y * u[1], x * r[2] + y * u[2]];
+    const P = puff(p), b = dot(P, E), off = dot(P, P) - b * b / ee; // squared miss distance from the squashed globe
+    let c = [0, 0, 0], a = 0, front = -9;
+    if (off < 1) {
+      const t = front = (-b + Math.sqrt(b * b - ee * (dot(P, P) - 1))) / ee, n = [P[0] + t * E[0], P[1] + t * E[1], P[2] + t * E[2]];
+      const lat = Math.asin(clamp(dot(n, N), -1, 1)) / Math.PI, lon = Math.atan2(dot(n, Y), dot(n, X)) / (2 * Math.PI), mx = (lon + .5) * map.w - .5, my = clamp((.5 - lat) * map.h - .5, 0, map.h - 1.001);
+      const ix = Math.floor(mx), iy = Math.floor(my), fx = mx - ix, fy = my - iy, tap = (h, v, k) => map.d[(v * map.w + (h + map.w) % map.w) * 4 + k];
+      const light = clamp(dot(n, sun) * 1.5, 0, 1) ** .6;
+      c = [0, 1, 2].map(k => ((tap(ix, iy, k) * (1 - fx) + tap(ix + 1, iy, k) * fx) * (1 - fy) + (tap(ix, iy + 1, k) * (1 - fx) + tap(ix + 1, iy + 1, k) * fx) * fy) * light);
+      a = clamp((1 - Math.sqrt(off)) * R + .5, 0, 1);
+    }
+    if (ring && Math.abs(eN) > .004) {
+      const t = -dot(p, N) / eN, d = Math.hypot(p[0] + t * e[0], p[1] + t * e[1], p[2] + t * e[2]), k = (d - 1.236) / 1.091; // C ring's inner edge to the A ring's outer
+      if (k >= 0 && k < 1 && t > front) { const o = Math.floor(k * ring.w) * 4, ra = ring.d[o + 3] / 255, all = ra + a * (1 - ra); if (all > 0) c = c.map((v, n) => (ring.d[o + n] * ra + v * a * (1 - ra)) / all); a = all; }
+    }
+    out[at] = c[0]; out[at + 1] = c[1]; out[at + 2] = c[2]; out[at + 3] = a * 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+
+export const hasEyepiece = t => ['Moon', 'Venus', 'Mercury', 'Mars', 'Jupiter', 'Saturn'].includes(t?.id);
 
 /** Draws the telescope view; returns a caption. */
 export function paintEyepiece(canvas, target, ms, zenith) {
@@ -93,13 +137,19 @@ export function paintEyepiece(canvas, target, ms, zenith) {
     g.drawImage(disc, -H * .86, -H * .86, H * 1.72, H * 1.72);
     return wide > 720 ? 'The Moon as it stands in the sky at this hour. Map: Solar System Scope, from NASA data' : 'The Moon as it stands in the sky at this hour';
   }
+  const globe = half => { const disc = document.createElement('canvas'); paintGlobe(disc, Math.round(half * 2 * dpr), target, ms, zenith); g.drawImage(disc, -half, -half, half * 2, half * 2); };
+  if (target.id === 'Mars' && !hasGlobe('Mars')) return '';
+  if (hasGlobe(target.id) && target.id !== 'Jupiter') {
+    globe(H * (target.id === 'Saturn' ? .9 : .62)); const lit = Math.round(illumination(target.id, ms).phase_fraction * 100);
+    return { Saturn: 'Saturn and its rings, tilted as they are tonight', Mars: 'The side of Mars facing us at this hour' }[target.id] ?? `${target.name}’s phase tonight, ${lit}% lit`;
+  }
   if (target.id === 'Jupiter') {
-    const moons = jupiterMoons(ms).map(m => ({ ...m, p: flat(m.v) })), reach = Math.max(9, ...moons.map(m => Math.hypot(...m.p)));
-    const k = H * .84 / reach, R = k, [nx, ny] = flat(pole('Jupiter', ms)), tilt = Math.atan2(nx, -ny);
-    g.save(); g.rotate(tilt); g.beginPath(); g.ellipse(0, 0, R, R * .935, 0, 0, 7); g.clip();
+    const moons = jupiterMoons(ms).map(m => ({ ...m, p: flat(m.v) })), widest = Math.max(9, ...moons.map(m => Math.hypot(...m.p)));
+    const k = H * .84 / widest, R = k, [nx, ny] = flat(pole('Jupiter', ms)), tilt = Math.atan2(nx, -ny);
+    if (hasGlobe('Jupiter')) globe(R * reach('Jupiter')); else { g.save(); g.rotate(tilt); g.beginPath(); g.ellipse(0, 0, R, R * .935, 0, 0, 7); g.clip();
     g.fillStyle = '#f3e3c4'; g.fillRect(-R, -R, 2 * R, 2 * R);
     g.fillStyle = '#b98d68'; g.fillRect(-R, -R * .38, 2 * R, R * .24); g.fillRect(-R, R * .12, 2 * R, R * .28);
-    g.fillStyle = '#d9c3a0'; g.fillRect(-R, -R, 2 * R, R * .3); g.fillRect(-R, R * .68, 2 * R, R * .3); g.restore();
+    g.fillStyle = '#d9c3a0'; g.fillRect(-R, -R, 2 * R, R * .3); g.fillRect(-R, R * .68, 2 * R, R * .3); g.restore(); }
     g.font = '500 13px Ysabeau, sans-serif'; g.textAlign = 'center';
     const shown = moons.filter(m => Math.hypot(...m.p) > 1.05 || dot(m.v, f) < 0).sort((a, b) => a.p[0] - b.p[0]);
     const used = [[0, 5, R + 2]]; // keep names off the planet itself

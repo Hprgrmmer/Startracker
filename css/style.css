@@ -72,9 +72,17 @@ dt{color:var(--ice)}dd{margin:0}
 #hint{position:fixed;z-index:1;top:calc(var(--bar) + 8px);left:var(--l);right:calc(var(--r) + 104px);width:fit-content;max-width:420px;margin:0 auto;padding:10px 16px;border-radius:12px;background:#1b2950;font-size:16px;line-height:1.35;pointer-events:none;text-wrap:balance}
 .text{display:inline;padding:0;border:0;background:none;font-weight:600;color:var(--rose);text-decoration:underline;text-underline-offset:4px}
 .text::after{content:"";position:absolute;inset:-10px -6px}.text{position:relative}
-#credit{position:fixed;right:calc(var(--r) + 56px);bottom:calc(var(--ribbon) + 14px);margin:0;font-size:14px;color:var(--ice);text-shadow:0 0 6px #0a1226,0 0 2px #0a1226;pointer-events:none}
+#credit{position:fixed;right:var(--r);top:calc(var(--bar) + 4px);max-width:46vw;text-align:right;margin:0;font-size:14px;color:var(--ice);padding:3px 10px;border-radius:10px;background:rgb(10 18 38/.66);pointer-events:none}
 .scope{display:block;width:fit-content;margin:0 0 16px}
-a.main{display:inline-flex;align-items:center;text-decoration:none}
+a.main,a.line{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit}
+#lens{position:fixed;bottom:calc(var(--ribbon) + 12px);transform:translateX(-50%);display:flex;align-items:center;padding:3px;border-radius:24px;background:rgb(10 18 38/.72);font-size:16px}
+#lens .quiet{min-height:38px;padding:0 13px;border-radius:20px}
+#lens [aria-pressed=true]{background:var(--rose);color:#1a1730;font-weight:700}
+#lens output{min-width:92px;padding:0 12px 0 10px;color:var(--ice);text-align:right;white-space:nowrap}
+#video{position:fixed;inset:0 0 var(--ribbon);overflow:hidden;background:#000}
+#video iframe{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max(100vw,calc((100vh - var(--ribbon))*16/9));aspect-ratio:16/9;border:0;pointer-events:none}
+.watching #lens,.watching #tools #lapse,.watching #tools #dome,.watching #point,.watching #search-button,.watching #live-button{display:none}.watching #place-button,.watching #date-button{pointer-events:none;text-decoration:none}.watching footer{opacity:.6}
+#guide.live{width:min(640px,calc(100vw - 80px))}#guide.live p{padding:12px 16px;border-radius:12px;background:#1b2950;font-size:16px}#guide.live .nav>*{flex:none;white-space:nowrap}#guide.live .line{background:rgb(27 41 80/.9)}
 #live-dialog h3{margin:0 0 10px;font-size:22px;font-weight:600}#live-dialog p{margin:0 0 14px;line-height:1.4}#live-note{color:var(--rose);font-weight:600}
 #tools .icon{width:44px;padding:0;justify-content:center}
 #tools .quiet{background:rgb(10 18 38/.45)}
@@ -117,6 +125,7 @@ body.red dialog{--pale:#ff3b1f;--ice:#c92f15;--edge:#5c1408;--rose:#d92c10;--gro
 body.red dialog button:hover{background:#3a0a05}
 
 @media(max-width:1000px) and (min-width:761px){h1{display:none}}
+@media(max-width:1180px){#lens output{display:none}#lens .quiet{padding:0 9px;font-size:15px}}
 @media(max-width:760px){
   :root{--ribbon:92px;--l:max(16px,env(safe-area-inset-left,0px));--r:max(16px,env(safe-area-inset-right,0px))}
   body{font-size:17px}
@@ -128,7 +137,8 @@ body.red dialog button:hover{background:#3a0a05}
   #guide.intro{max-height:60%}
   .pointing #guide{max-height:40%} /* leave the sky in view while the phone is the camera */
   #guide.closed{width:auto;padding-top:0}
-  #credit{top:calc(var(--bar) + 6px);bottom:auto;left:var(--l);right:110px;font-size:12px;line-height:1.25}
+  #credit{left:var(--l);right:110px;max-width:none;text-align:left;font-size:12px;line-height:1.25}
+  #lens{display:none}
   h2{font-size:32px;margin-bottom:8px}
   #guide p{margin-bottom:10px}
   #guide .gear{margin-bottom:14px}

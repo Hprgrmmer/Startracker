@@ -12,6 +12,7 @@
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
+<div id="video" hidden></div>
 <canvas id="marks" tabindex="0" role="application" aria-label="Sky view. Drag or use the arrow keys to look around, plus and minus to zoom."></canvas>
 
 <header>
@@ -28,7 +29,8 @@
 
 <p id="hint" role="status" hidden></p>
 
-<p id="credit" hidden>Photograph: Digitized Sky Survey, STScI/NASA, coloured by CDS</p>
+<p id="credit" hidden></p>
+<div id="lens" role="group" aria-label="Zoom level"></div>
 
 <div id="tools">
   <button id="point" class="quiet" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="8" width="10" height="14" rx="2"/><path d="M12 1.5v3M6 3.5l1.6 2M18 3.5l-1.6 2"/></svg><span>Point</span></button>
@@ -69,8 +71,9 @@
   <h3>Live from Maunakea, Hawaii</h3>
   <p>Two cameras at 4,200 metres stream the real sky day and night, one at the Subaru Telescope looking east and one at the Canada-France-Hawaii Telescope looking west.</p>
   <p id="live-note"></p>
-  <p class="row"><a class="main" href="https://www.youtube.com/channel/UCiN7OwV8g8dMm_E0xphBVig/streams" target="_blank" rel="noopener">Watch the live video</a></p>
-  <p>Put the two windows side by side, then match this sky to the camera:</p>
+  <p class="row"><button id="live-watch" class="main">Put the live sky behind the map</button></p>
+  <p class="row"><a class="line" href="https://www.youtube.com/watch?v=Q3UhCgsWDw8" target="_blank" rel="noopener">West on YouTube</a><a class="line" href="https://www.youtube.com/channel/UCiN7OwV8g8dMm_E0xphBVig/streams" target="_blank" rel="noopener">All cameras</a></p>
+  <p>Or turn this sky to match a camera:</p>
   <p class="row"><button id="live-east" class="line">Look east from there</button><button id="live-west" class="line">Look west from there</button></p>
 </dialog>
 
@@ -86,6 +89,7 @@
     <label><input type="checkbox" id="show-names"> Star names</label>
     <label><input type="checkbox" id="show-deep"> Clusters, nebulae and galaxies</label>
     <label><input type="checkbox" id="show-photos"> Telescope photographs when zoomed in</label>
+    <label id="clouds-row"><input type="checkbox" id="show-clouds"> Live clouds over you (sends your rough location to Open-Meteo)</label>
     <label><input type="checkbox" id="show-ecliptic"> Path of the planets</label>
     <label><input type="checkbox" id="show-grid"> Height and direction grid</label>
   </fieldset>

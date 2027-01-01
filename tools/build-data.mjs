@@ -25,6 +25,10 @@ for (const f of read(celestial, 'data/stars.8.json').features.sort((a, b) => a.p
     label ? clean(n.c) : '', label ? clean(n.bayer || n.flam) : '', clean(n.name)].join(','));
 }
 fs.writeFileSync(path.join(out, 'stars.csv'), csv.join('\n') + '\n');
+// Fainter ones down to 8, which only show when zoomed in.
+const faint = read(celestial, 'data/stars.8.json').features.filter(f => f.properties.mag > 7).sort((a, b) => a.properties.mag - b.properties.mag)
+  .map(({ geometry: { coordinates: [lon, dec] }, properties: { mag, bv } }) => [ra(lon).toFixed(3), dec.toFixed(3), mag.toFixed(1), Number(bv || .5).toFixed(1)].join(','));
+fs.writeFileSync(path.join(out, 'faint.csv'), 'ra,dec,mag,bv\n' + faint.join('\n') + '\n');
 
 const lines = new Map();
 for (const f of read(celestial, 'data/constellations.lines.json').features) {
